@@ -142,6 +142,13 @@ funcione sin CDN. Las tipografías (`fonts/`, Barlow y Barlow Condensed, SIL OFL
 están auto-hospedadas: antes venían de Google Fonts, así que sin conexión no
 cargaban y cada apertura de la app le avisaba a Google.
 
+## Licencia
+
+El código propio de FitGram tiene **todos los derechos reservados** (ver
+`LICENSE`): el repositorio es público para revisarlo, no para reutilizarlo.
+MediaPipe (Apache 2.0) y Barlow (SIL OFL) conservan sus licencias; el detalle
+está en `AVISOS-DE-TERCEROS.md` y los textos en `licencias/`.
+
 ## Qué cambió respecto del base
 
 El código base guardaba **un solo resultado por prueba y lo sobreescribía** al
