@@ -6352,7 +6352,7 @@ __mods["silueta"] = (() => {
    FitGram — silueta guía con la posición inicial ideal (26-nov-2026).
 
    Antes de la prueba se dibuja, encima de la persona, la posición inicial
-   correcta, con el estilo de Victor (la mascota): cabeza y tronco negros,
+   correcta, con el estilo de Vector (la mascota): cabeza y tronco negros,
    brazos y piernas en azul y naranja. Cuando la persona ya está en posición,
    la silueta se desvanece; durante la prueba no se muestra.
 
@@ -6374,7 +6374,7 @@ const P = Object.freeze({
   punta_i: 31, punta_d: 32,
 });
 
-/** Tramos de la silueta: [desde, hasta, parte] (parte: 'eje' | 'i' | 'd'), como Victor. */
+/** Tramos de la silueta: [desde, hasta, parte] (parte: 'eje' | 'i' | 'd'), como Vector. */
 const TRAMOS = Object.freeze([
   ['cuello', 'pelvis', 'eje'],
   ['cuello', 'codo_i', 'i'], ['codo_i', 'muneca_i', 'i'], ['cuello', 'codo_d', 'd'], ['codo_d', 'muneca_d', 'd'],
@@ -6493,7 +6493,7 @@ function siluetaPara(test, lm, aspect, opts = {}) {
 /**
  * Opacidad de la silueta: entera mientras la persona se prepara (vista previa, cuenta regresiva, esperando la posición)
  * y se desvanece en `fadeMs` recién cuando la app dice que empiezan las repeticiones (o, en la plancha, cuando parte el
- * reloj). Así Victor acompaña hasta el final de la preparación (pedido de David, 27-nov).
+ * reloj). Así Vector acompaña hasta el final de la preparación (pedido de David, 27-nov).
  * @param {string} fase fase del corredor ('preview' | 'countdown' | 'arming' | 'active' | ...)
  * @param {number|null} empezoMs instante (ms) en que empezaron las repeticiones o el reloj, o null si aún no
  * @param {number} ahoraMs
@@ -8641,7 +8641,7 @@ const Runner = {
     const ss = this.sensorState();
     this.sensorLock = ss?.lastStill?.source === 'sensor' ? ss.lastStill : null;
     this.analyzer.start(t);
-    if (this.test !== 'plank') this.empezo = performance.now();   // Victor se desvanece desde aquí (la plancha, al partir el reloj)
+    if (this.test !== 'plank') this.empezo = performance.now();   // Vector se desvanece desde aquí (la plancha, al partir el reloj)
     this.phase = 'active';
     this.startT = t;
     this.vigilarCuadros();
@@ -9001,13 +9001,13 @@ const Runner = {
   },
 
   /**
-   * Silueta guía con la posición inicial ideal, al estilo de Victor, debajo del esqueleto. Va sobre la persona (a su
+   * Silueta guía con la posición inicial ideal, al estilo de Vector, debajo del esqueleto. Va sobre la persona (a su
    * tamaño y mirando hacia su lado) o, si no hay nadie, al centro. Se queda durante toda la preparación y se desvanece
    * cuando empiezan las repeticiones (o el reloj de la plancha); no se muestra en videos subidos ni en la demostración.
    */
   dibujarSilueta(ctx, frame, project) {
     if (this.mode !== 'live' || S.settings.silueta === false || this.girada) return;
-    // En la plancha el corredor ya está «activo» mientras el analizador espera el segundo sostenido: para Victor eso
+    // En la plancha el corredor ya está «activo» mientras el analizador espera el segundo sostenido: para Vector eso
     // sigue siendo preparación.
     const fase = this.phase === 'active' && this.st?.phase === 'waiting' ? 'arming' : this.phase;
     const alfa = opacidadSilueta(fase, this.empezo, performance.now());
@@ -9028,7 +9028,7 @@ const Runner = {
     ctx.save();
     ctx.globalAlpha = 0.72 * alfa;
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    // halo blanco para que se vea sobre fondos oscuros, y encima el color de Victor
+    // halo blanco para que se vea sobre fondos oscuros, y encima el color de Vector
     for (const [halo, ancho] of [[true, grueso + 6], [false, grueso]]) {
       for (const [a, b, parte] of tramos) {
         ctx.strokeStyle = halo ? 'rgba(255,255,255,0.85)' : COLOR[parte];

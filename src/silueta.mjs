@@ -2,7 +2,7 @@
    FitGram — silueta guía con la posición inicial ideal (26-nov-2026).
 
    Antes de la prueba se dibuja, encima de la persona, la posición inicial
-   correcta, con el estilo de Victor (la mascota): cabeza y tronco negros,
+   correcta, con el estilo de Vector (la mascota): cabeza y tronco negros,
    brazos y piernas en azul y naranja. Cuando la persona ya está en posición,
    la silueta se desvanece; durante la prueba no se muestra.
 
@@ -24,7 +24,7 @@ const P = Object.freeze({
   punta_i: 31, punta_d: 32,
 });
 
-/** Tramos de la silueta: [desde, hasta, parte] (parte: 'eje' | 'i' | 'd'), como Victor. */
+/** Tramos de la silueta: [desde, hasta, parte] (parte: 'eje' | 'i' | 'd'), como Vector. */
 const TRAMOS = Object.freeze([
   ['cuello', 'pelvis', 'eje'],
   ['cuello', 'codo_i', 'i'], ['codo_i', 'muneca_i', 'i'], ['cuello', 'codo_d', 'd'], ['codo_d', 'muneca_d', 'd'],
@@ -143,7 +143,7 @@ function siluetaPara(test, lm, aspect, opts = {}) {
 /**
  * Opacidad de la silueta: entera mientras la persona se prepara (vista previa, cuenta regresiva, esperando la posición)
  * y se desvanece en `fadeMs` recién cuando la app dice que empiezan las repeticiones (o, en la plancha, cuando parte el
- * reloj). Así Victor acompaña hasta el final de la preparación (pedido de David, 27-nov).
+ * reloj). Así Vector acompaña hasta el final de la preparación (pedido de David, 27-nov).
  * @param {string} fase fase del corredor ('preview' | 'countdown' | 'arming' | 'active' | ...)
  * @param {number|null} empezoMs instante (ms) en que empezaron las repeticiones o el reloj, o null si aún no
  * @param {number} ahoraMs

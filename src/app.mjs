@@ -767,7 +767,7 @@ const Runner = {
     const ss = this.sensorState();
     this.sensorLock = ss?.lastStill?.source === 'sensor' ? ss.lastStill : null;
     this.analyzer.start(t);
-    if (this.test !== 'plank') this.empezo = performance.now();   // Victor se desvanece desde aquí (la plancha, al partir el reloj)
+    if (this.test !== 'plank') this.empezo = performance.now();   // Vector se desvanece desde aquí (la plancha, al partir el reloj)
     this.phase = 'active';
     this.startT = t;
     this.vigilarCuadros();
@@ -1127,13 +1127,13 @@ const Runner = {
   },
 
   /**
-   * Silueta guía con la posición inicial ideal, al estilo de Victor, debajo del esqueleto. Va sobre la persona (a su
+   * Silueta guía con la posición inicial ideal, al estilo de Vector, debajo del esqueleto. Va sobre la persona (a su
    * tamaño y mirando hacia su lado) o, si no hay nadie, al centro. Se queda durante toda la preparación y se desvanece
    * cuando empiezan las repeticiones (o el reloj de la plancha); no se muestra en videos subidos ni en la demostración.
    */
   dibujarSilueta(ctx, frame, project) {
     if (this.mode !== 'live' || S.settings.silueta === false || this.girada) return;
-    // En la plancha el corredor ya está «activo» mientras el analizador espera el segundo sostenido: para Victor eso
+    // En la plancha el corredor ya está «activo» mientras el analizador espera el segundo sostenido: para Vector eso
     // sigue siendo preparación.
     const fase = this.phase === 'active' && this.st?.phase === 'waiting' ? 'arming' : this.phase;
     const alfa = opacidadSilueta(fase, this.empezo, performance.now());
@@ -1154,7 +1154,7 @@ const Runner = {
     ctx.save();
     ctx.globalAlpha = 0.72 * alfa;
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    // halo blanco para que se vea sobre fondos oscuros, y encima el color de Victor
+    // halo blanco para que se vea sobre fondos oscuros, y encima el color de Vector
     for (const [halo, ancho] of [[true, grueso + 6], [false, grueso]]) {
       for (const [a, b, parte] of tramos) {
         ctx.strokeStyle = halo ? 'rgba(255,255,255,0.85)' : COLOR[parte];
