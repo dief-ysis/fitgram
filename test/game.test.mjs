@@ -152,3 +152,72 @@ test('todas las secuencias tienen etiquetas en castellano y niveles válidos', (
     }
   }
 });
+
+/* ------------------------------------------------- sentadilla y flexión (29-nov) */
+
+/** Pose 2D mínima de un lado: puntos {x, y} en unidades de imagen (y hacia abajo), visibles. */
+function pose(pts, lado = 'l_') {
+  const j2 = {};
+  for (const n of ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle']) {
+    j2['l_' + n] = { x: NaN, y: NaN, v: 0 };
+    j2['r_' + n] = { x: NaN, y: NaN, v: 0 };
+  }
+  for (const [n, [x, y]] of Object.entries(pts)) j2[lado + n] = { x, y, v: 0.9 };
+  return { j2, j3: null };
+}
+
+test('sentadilla: la cintura manda, como las muñecas en el press', () => {
+  const pie = G.lectura('sentadilla', pose({ hip: [0.5, 0.5], knee: [0.5, 0.7], ankle: [0.5, 0.9] }));
+  assert.ok(pie.arriba && !pie.abajo);
+  near(pie.valor, 0.5);
+  const abajo = G.lectura('sentadilla', pose({ hip: [0.45, 0.66], knee: [0.5, 0.7], ankle: [0.5, 0.9] }));
+  assert.ok(abajo.abajo && !abajo.arriba);
+  near(abajo.valor, 0.66);
+  // calibrada, de pie es 1 y abajo es 0 (la y crece hacia abajo, igual que la muñeca)
+  near(G.normalizar(0.5, 0.66, 0.5, 0.12, 0), 1);
+  near(G.normalizar(0.66, 0.66, 0.5, 0.12, 0), 0);
+});
+
+test('flexión: los hombros mandan, con el antebrazo como escala', () => {
+  const arriba = G.lectura('flexion', pose({ shoulder: [0.5, 0.5], elbow: [0.5, 0.6], wrist: [0.5, 0.7] }, 'r_'));
+  assert.ok(arriba.arriba && !arriba.abajo);
+  near(arriba.valor, 0.5);
+  const abajo = G.lectura('flexion', pose({ shoulder: [0.4, 0.6], elbow: [0.5, 0.6], wrist: [0.5, 0.7] }, 'r_'));
+  assert.ok(abajo.abajo && !abajo.arriba);
+  near(G.normalizar(0.5, 0.6, 0.5, 0.06, 0), 1);
+});
+
+test('sin las partes del ejercicio no hay lectura', () => {
+  assert.equal(G.lectura('sentadilla', pose({ shoulder: [0.5, 0.5], elbow: [0.5, 0.6], wrist: [0.5, 0.7] })), null);
+  assert.equal(G.lectura('flexion', pose({ hip: [0.5, 0.5], knee: [0.5, 0.7], ankle: [0.5, 0.9] })), null);
+});
+
+test('press: la lectura reproduce la regla de antes (muñecas sobre los hombros)', () => {
+  const j2 = {};
+  for (const [n, y] of [['l_shoulder', 0.5], ['r_shoulder', 0.5], ['l_wrist', 0.2], ['r_wrist', 0.2]]) j2[n] = { x: 0.5, y, v: 0.9 };
+  const l = G.lectura('press', { j2, j3: null });
+  assert.ok(l.arriba && !l.abajo);
+  near(l.valor, 0.2);
+});
+
+test('normalizar sirve en los dos sentidos: ángulo que sube y altura que baja', () => {
+  near(G.normalizar(90, 90, 170, 20, 0), 0);
+  near(G.normalizar(170, 90, 170, 20, 0), 1);
+  near(G.normalizar(130, 90, 170, 20, 0), 0.5);
+  // altura de muñeca (y hacia abajo): igual que normalizeHeight
+  near(G.normalizar(0.5, 0.8, 0.2, 0.12, 0), G.normalizeHeight(0.5, 0.8, 0.2, 0));
+  assert.equal(G.normalizar(200, 90, 170, 20), 1);
+  assert.equal(G.normalizar(40, 90, 170, 20), 0);
+  assert.ok(Number.isFinite(G.normalizar(100, 100, 100, 20)));
+});
+
+test('los textos de los tramos se adaptan al ejercicio', () => {
+  assert.equal(G.textoTramo('Hasta {abajo}', 'press'), 'Hasta los hombros');
+  assert.equal(G.textoTramo('Hasta {abajo}', 'sentadilla'), 'Hasta abajo');
+  assert.equal(G.textoTramo('{Abajo}', 'flexion'), 'Abajo');
+  for (const k of Object.keys(G.EJERCICIOS)) {
+    for (const seq of Object.values(G.SEQUENCES)) {
+      for (const s of seq) assert.ok(!/[{}]/.test(G.textoTramo(s.label, k)), `${k}: ${s.label}`);
+    }
+  }
+});

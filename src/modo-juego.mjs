@@ -28,6 +28,7 @@ const FOCUS_DESC = {
 };
 
 const Game = {
+  ejercicio: 'press',
   focus: 'hipertrofia',
   phase: 'idle',   // 'idle' | 'cal-abajo' | 'cal-arriba' | 'jugando' | 'fin'
   stream: null, raf: 0, sid: 0, state: null, cal: null, norm: 0.2,
@@ -39,12 +40,30 @@ const Game = {
 
   open() {
     this.teardown();
+    this.renderEjercicio();
     this.renderFocus();
     $('game-setup').hidden = false;
     $('game-stage').hidden = true;
     $('game-result').hidden = true;
     document.body.classList.remove('jugando');
     app.show('game');
+  },
+
+  renderEjercicio() {
+    const box = $('game-ex');
+    if (!box) return;
+    box.innerHTML = '';
+    for (const [k, e] of Object.entries(Gm.EJERCICIOS)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pill'; b.textContent = e.nombre;
+      b.setAttribute('aria-pressed', String(k === this.ejercicio));
+      b.addEventListener('click', () => { this.ejercicio = k; this.renderEjercicio(); });
+      box.appendChild(b);
+    }
+    const e = Gm.EJERCICIOS[this.ejercicio];
+    $('game-title').textContent = `Juego · ${e.nombre.toLowerCase()}`;
+    $('game-sub').textContent = `${e.sub} Pasa por los corredores sin tocarlos.`;
+    $('game-help').textContent = e.ayuda;
   },
 
   renderFocus() {
@@ -141,40 +160,31 @@ const Game = {
       // reusa la última posición (27-nov, rendimiento en teléfonos lentos).
       if (v.videoWidth && v.currentTime !== this.ultimoTiempoVideo) {
         this.ultimoTiempoVideo = v.currentTime;
-        let frame = null, wrist = null, shoulder = null;
+        let frame = null;
         try { frame = Engine.detect(v, now, v.videoWidth / v.videoHeight); } catch (e) { console.warn(e); }
-        if (frame) {
-          const { j2 } = toJoints(frame);
-          const lw = j2.l_wrist, rw = j2.r_wrist, ls = j2.l_shoulder, rs = j2.r_shoulder;
-          if ([lw, rw, ls, rs].every((q) => q && q.v >= 0.5 && Number.isFinite(q.y))) {
-            wrist = (lw.y + rw.y) / 2;
-            shoulder = (ls.y + rs.y) / 2;
-          }
-        }
-        this.ultimaPos = { wrist, shoulder };
+        this.ultimaPos = frame ? Gm.lectura(this.ejercicio, toJoints(frame)) : null;
       }
-      const pos = this.ultimaPos || { wrist: null, shoulder: null };
-      this.step(dt, pos.wrist, pos.shoulder);
+      this.step(dt, this.ultimaPos);
       this.draw();
     };
     this.raf = requestAnimationFrame(tick);
   },
 
   /** Un paso de la máquina: calibrar abajo, calibrar arriba, jugar. */
-  step(dt, wrist, shoulder) {
-    if (wrist == null) {
-      // El juego solo mira hombros y muñecas: basta verte del pecho para arriba, con espacio para los brazos estirados.
-      this.cue('No veo tus hombros y muñecas: ponte de frente, del pecho para arriba');
+  step(dt, lec) {
+    const ex = Gm.EJERCICIOS[this.ejercicio];
+    if (!lec) {
+      this.cue(ex.falta);
       return;
     }
     const c = this.cal;
 
     if (this.phase === 'cal-abajo') {
-      // Manos a la altura de los hombros: la muñeca no debe estar por encima.
-      if (wrist > shoulder - 0.04) c.abajo.push(wrist); else c.abajo.length = 0;
-      const pct = Math.min(100, Math.round((c.abajo.length / 30) * 100));
-      this.cue(`Paso 1 de 2 · manos a la altura de los hombros  ${pct}%`);
-      if (c.abajo.length >= 30) {
+      if (lec.abajo) c.abajo.push(lec.valor); else c.abajo.length = 0;
+      const n = this.ejercicio === 'press' ? 30 : 20;   // abajo cuesta más sostenerlo en sentadilla y flexión
+      const pct = Math.min(100, Math.round((c.abajo.length / n) * 100));
+      this.cue(`Paso 1 de 2 · ${ex.calAbajo}  ${pct}%`);
+      if (c.abajo.length >= n) {
         c.bottomY = mediana(c.abajo);
         this.phase = 'cal-arriba';
       }
@@ -182,10 +192,9 @@ const Game = {
     }
 
     if (this.phase === 'cal-arriba') {
-      // Brazos estirados sobre la cabeza: la muñeca bien por encima del hombro.
-      if (wrist < shoulder - 0.12) c.arriba.push(wrist); else c.arriba.length = 0;
+      if (lec.arriba) c.arriba.push(lec.valor); else c.arriba.length = 0;
       const pct = Math.min(100, Math.round((c.arriba.length / 20) * 100));
-      this.cue(`Paso 2 de 2 · estira los brazos arriba  ${pct}%`);
+      this.cue(`Paso 2 de 2 · ${ex.calArriba}  ${pct}%`);
       if (c.arriba.length >= 20) {
         c.topY = mediana(c.arriba);
         this.comenzarPartida();
@@ -195,14 +204,14 @@ const Game = {
 
     if (this.phase !== 'jugando' || !this.state) return;
 
-    const objetivo = Gm.normalizeHeight(wrist, c.bottomY, c.topY);
+    const objetivo = Gm.normalizar(lec.valor, c.bottomY, c.topY, ex.minSpan);
     this.norm = Gm.smoothNorm(this.norm, objetivo);
     Gm.stepGame(this.state, dt, this.norm);
 
     const st = this.state;
     const g = st.gateActual || Gm.proximoGate(st);
-    this.cue(g ? g.label : '');
-    this.hud(`${Gm.FOCUS_LABEL[this.focus]}`, `${st.limpios} limpios · ${st.tocados} tocados`);
+    this.cue(g ? Gm.textoTramo(g.label, this.ejercicio) : '');
+    this.hud(`${ex.nombre} · ${Gm.FOCUS_LABEL[this.focus]}`, `${st.limpios} limpios · ${st.tocados} tocados`);
     this.msg(st.tocando ? 'Fuera del corredor' : 'Vas bien');
     if (st.terminado) this.finish();
   },
@@ -233,7 +242,7 @@ const Game = {
     document.body.classList.remove('jugando');
     const box = $('game-result');
     box.hidden = false;
-    box.innerHTML = `<div class="lbl">Fin de la partida · ${esc(Gm.FOCUS_LABEL[this.focus])}</div>
+    box.innerHTML = `<div class="lbl">Fin de la partida · ${esc(Gm.EJERCICIOS[this.ejercicio].nombre)} · ${esc(Gm.FOCUS_LABEL[this.focus])}</div>
       <div class="result-head">
         <div><span class="result-big">${r.limpios}</span><span class="result-unit">de ${r.total} corredores</span></div>
         <div class="result-cat">${r.control == null ? '' : `${num(r.control, 0)} %`}</div>
@@ -242,7 +251,7 @@ const Game = {
       <div class="small muted">Esto es un juego: no es una medición ni entrega nivel, y no se guarda en tu perfil.</div>
       <div class="btn-row">
         <button class="btn" id="btn-game-again" type="button">Otra vez</button>
-        <button class="btn ghost" id="btn-game-change" type="button">Cambiar objetivo</button>
+        <button class="btn ghost" id="btn-game-change" type="button">Cambiar ejercicio u objetivo</button>
       </div>`;
     $('btn-game-again').onclick = () => this.start();
     $('btn-game-change').onclick = () => this.open();

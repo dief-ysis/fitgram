@@ -106,6 +106,7 @@ main { padding-block: 20px 112px; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn-row > * { flex: 1 1 140px; }
 .pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
+#game-focus .pill, #game-ex .pill { font-size: 17px; padding: 0 4px; }
 .pill { min-height: 48px; flex: 1 1 0; min-width: 64px; border: 1px solid var(--line); background: transparent; font-family: var(--font-cd); font-size: 20px; font-weight: 600; padding: 0 8px; }
 .pill[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 
@@ -407,7 +408,7 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
     <button class="game-card" id="btn-open-game" type="button">
       <span class="test-n" aria-hidden="true">★</span>
       <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
-        <span class="test-name">Juego · press militar</span>
+        <span class="test-name">Juego · press, sentadilla o flexión</span>
         <span class="test-q">Para entretenerse. No es parte de la evaluación.</span>
       </span>
     </button>
@@ -583,17 +584,21 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   <!-- 8. Modo juego · idea de Elias Hermosilla (KineVision) -->
   <section class="screen" id="scr-game" hidden>
     <div>
-      <h1 class="screen-title">Juego · press militar</h1>
-      <p class="screen-sub">Tus muñecas mueven el avatar: subes los brazos y sube. Pasa por los corredores sin tocarlos.</p>
+      <h1 class="screen-title" id="game-title">Juego · press militar</h1>
+      <p class="screen-sub" id="game-sub">Tus muñecas mueven el avatar: subes los brazos y sube. Pasa por los corredores sin tocarlos.</p>
     </div>
     <div class="note small">No es parte de la evaluación. No entrega nivel, no usa baremos y no se guarda nada.</div>
     <div class="card pad" id="game-setup" style="display:flex;flex-direction:column;gap:14px">
+      <div class="field">
+        <div class="lbl" id="game-ex-lbl">Ejercicio</div>
+        <div class="pill-row" role="group" aria-labelledby="game-ex-lbl" id="game-ex"></div>
+      </div>
       <div class="field">
         <div class="lbl" id="game-focus-lbl">Objetivo del entrenamiento</div>
         <div class="pill-row" role="group" aria-labelledby="game-focus-lbl" id="game-focus"></div>
         <div class="small muted" id="game-focus-desc"></div>
       </div>
-      <div class="small muted">Necesitas espacio para estirar los brazos sobre la cabeza, y que la cámara te vea de frente del pecho para arriba, con espacio para los brazos estirados sobre la cabeza. Si tienes una barra o mancuernas, mejor.</div>
+      <div class="small muted" id="game-help">Ponte de frente a la cámara, del pecho para arriba, con espacio para estirar los brazos sobre la cabeza. Si tienes una barra o mancuernas, mejor.</div>
       <button class="btn" id="btn-game-start" type="button">Calibrar y jugar</button>
     </div>
     <div class="card" id="game-stage" hidden style="padding:0;overflow:hidden">
