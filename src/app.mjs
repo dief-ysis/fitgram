@@ -3,6 +3,7 @@
 import { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips, fitnessProfile } from './norms.mjs';
 import { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, queFalta } from './exercises.mjs';
 import { siluetaPara, opacidadSilueta } from './silueta.mjs';
+import { progreso, crearMarca, dibujarRecorrido } from './recorrido.mjs';
 import { datosTelarana, svgTelarana } from './telarana.mjs';
 import { crearEstabilizador } from './estabilizar.mjs';
 import { synthSession } from './synth.mjs';
@@ -353,6 +354,7 @@ const Runner = {
     if (mode === 'live' && Sensors.permission !== 'denied') {
       try { this.tiltEst = createTiltEstimator({ facing: S.settings.facing }); Sensors.start(this.tiltEst, { facing: S.settings.facing }); } catch { this.tiltEst = null; }
     }
+    this.marcaRec = crearMarca();
     this.rec = []; this.lastRecT = -1e9; this.st = null; this.frame = null; this.lastRaw = null; this.phase = 'preview'; this.empezo = null; this.girada = false;
     this.huboCuadro = false; this.fallosSeguidos = 0; this.fallosTotal = 0;
     this.lastCount = 0;
@@ -1118,8 +1120,16 @@ const Runner = {
       if (this.test === 'plank' && (m.line ?? m.hip) != null) angles.push({ joint: `${side}_hip`, value: m.line ?? m.hip, between: [`${side}_shoulder`, `${side}_ankle`] });
     }
     try {
-      drawSkeleton2D(ctx, frame, { width: this.cw, height: this.ch, project, mirror, colors: COLORS, angles, highlight: angles.map((a) => a.joint) });
+      drawSkeleton2D(ctx, frame, { width: this.cw, height: this.ch, project, mirror, colors: COLORS, angles, highlight: angles.map((a) => a.joint), completarOculto: true });
     } catch (e) { console.warn('drawSkeleton2D', e); }
+    // Medidor de recorrido (pedido de Elías): cuánto bajó en esta repetición y dónde está la meta.
+    if (S.settings.angles && this.phase === 'active') {
+      const p = progreso(this.test, m);
+      if (p != null) {
+        const rect = this.mode === 'demo' ? { x: 0, y: 0, w: this.cw, h: this.ch } : this.contentRect(frame.aspect);
+        try { dibujarRecorrido(ctx, rect, p, this.marcaRec.actualizar(p)); } catch (e) { console.warn('recorrido', e); }
+      }
+    }
     if (this.view && S.settings.show3d) {
       const pts = this.lifter.lift(frame);
       if (pts) { try { this.view.setPose(pts); this.view.render(); } catch (e) { console.warn('View3D', e); } }

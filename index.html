@@ -1621,7 +1621,8 @@ function stateOf(S) {
   const timed = S.timed && S.timed.until > S.eff ? { level: S.timed.level, msg: S.timed.msg } : null;
   const cue = !live ? null : !S.visible ? { level: 'bad', msg: MSG.notVisible } : S.sticky ? { ...S.sticky } : timed;
   return { test: S.test, phase: S.phase, value: S.value, invalid: S.invalid, cue, events: S.events.splice(0),
-    metrics: { elbow: r1(m.elbow), knee: r1(m.knee), hip: r1(m.hip), line: r1(m.line), torso: r1(m.torso) },
+    metrics: { elbow: r1(m.elbow), knee: r1(m.knee), hip: r1(m.hip), line: r1(m.line), torso: r1(m.torso),
+      hipKnee: finite(m.hipKnee) ? Math.round(m.hipKnee * 100) / 100 : null },
     visible: S.visible, log: S.log.map((e) => ({ ...e })), endReason: S.endReason,
     // Segundos en que la app NO estuvo mirando: detector sin encontrar a nadie
     // o cuadros que llegaron tarde. Las repeticiones que pasen ahí no se
@@ -2824,9 +2825,9 @@ const SKELETON_CONFIG = Object.freeze({
     boneWidth: 4.5, outlineWidth: 1.25, outlineColor: 'rgba(8,12,18,0.72)',
     jointRadius: 4, ringWidth: 1.5, ringColor: 'rgba(255,255,255,0.92)',
     footWidthFactor: 0.7, fadedAlpha: 0.38, dash: 6,
-    highlightFactor: 2.0, angleRadius: 24, angleFill: 'rgba(255,255,255,0.20)',
+    highlightFactor: 2.0, angleRadius: 34, angleFill: 'rgba(255,255,255,0.32)',
     labelFont: '700 {px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-    labelSize: 14, labelColor: '#FFFFFF', labelOutline: 'rgba(8,12,18,0.85)',
+    labelSize: 18, labelColor: '#FFFFFF', labelOutline: 'rgba(8,12,18,0.85)',
   }),
   view3D: Object.freeze({
     fovDeg: 32,                 // campo visual en el lado más corto del canvas
@@ -3259,7 +3260,7 @@ function drawSkeleton2D(ctx, frame, opts = {}) {
   const col = resolveColors(opts.colors);
   const sideColor = [col.axial, col.left, col.right];
   const s = opts.scale > 0 ? opts.scale : 1;
-  const lm = frame.lm;
+  const lm = opts.completarOculto ? completarLadoOculto(frame.lm, minVis) : frame.lm;
   const h = blazeposeToH36M(lm);
   for (let i = 0; i < SK_NSLOT; i++) {
     const p = i < 17 ? h[i] : lm[SK_FOOT_BP[i - 17]];
@@ -3341,6 +3342,45 @@ function drawSkeleton2D(ctx, frame, opts = {}) {
     for (const spec of opts.angles) skDrawAngle(ctx, spec, cfg, s, width, height);
   }
   ctx.restore();
+}
+
+/* Lado oculto (29-nov, pedido de Elías). De perfil, el brazo y la pierna del lado lejano quedan tapados y MediaPipe
+   los adivina: saltan y se doblan raro, y Vector se ve mal justo durante la evaluación. Si un lado se ve y el otro no,
+   el oculto se dibuja copiando el visible, desplazado lo mismo que su hombro o su cadera (de perfil los dos brazos y las
+   dos piernas van casi paralelos). Sigue tenue y punteado, porque es una estimación. Solo afecta el dibujo: la medición
+   ya usa el lado que mejor se ve. */
+const CADENAS_OCULTAS = Object.freeze([
+  // [ancla izquierda, ancla derecha, partes izquierdas, partes derechas] en índices BlazePose
+  [11, 12, [13, 15, 17, 19, 21], [14, 16, 18, 20, 22]],          // brazo: codo, muñeca, meñique, índice, pulgar
+  [23, 24, [25, 27, 29, 31], [26, 28, 30, 32]],                  // pierna: rodilla, tobillo, talón, punta del pie
+]);
+
+/** Copia de `lm` con el brazo y la pierna ocultos rehechos a partir del lado visible (ver arriba). */
+function completarLadoOculto(lm, minVis = SKELETON_CONFIG.minVisibility) {
+  if (!Array.isArray(lm) || lm.length < 33) return lm;
+  const vis = (i) => (lm[i] ? visOf(lm[i]) : 0);
+  const ok = (i) => lm[i] && Number.isFinite(lm[i].x) && Number.isFinite(lm[i].y);
+  const media = (ids) => ids.reduce((a, i) => a + vis(i), 0) / ids.length;
+  let out = lm;
+  for (const [al, ar, il, ir] of CADENAS_OCULTAS) {
+    const vl = media(il.slice(0, 2)), vr = media(ir.slice(0, 2));   // codo y muñeca / rodilla y tobillo deciden
+    let cerca, lejos, ac, aj;
+    if (vl >= minVis && vr < minVis) { cerca = il; lejos = ir; ac = al; aj = ar; }
+    else if (vr >= minVis && vl < minVis) { cerca = ir; lejos = il; ac = ar; aj = al; }
+    else continue;
+    if (!ok(ac) || !ok(aj)) continue;
+    const dx = lm[aj].x - lm[ac].x, dy = lm[aj].y - lm[ac].y;
+    const dz = Number.isFinite(lm[aj].z) && Number.isFinite(lm[ac].z) ? lm[aj].z - lm[ac].z : 0;
+    if (out === lm) out = lm.slice();
+    cerca.forEach((ic, k) => {
+      if (!ok(ic)) return;
+      const p = lm[ic], q = { ...p, x: p.x + dx, y: p.y + dy, visibility: Math.min(vis(lejos[k]), minVis * 0.99) };
+      if (Number.isFinite(p.z)) q.z = p.z + dz;
+      delete q.v;
+      out[lejos[k]] = q;
+    });
+  }
+  return out;
 }
 
 /** Dibuja un arco de ángulo + la etiqueta "92°" (ver opts.angles de drawSkeleton2D). */
@@ -4104,7 +4144,7 @@ class VideoPose3DLifter {
   }
 }
 
-return { SKELETON_CONFIG, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, makeCoverProjection, drawSkeleton2D, View3D, createLifter, VideoPose3DLifter };
+return { SKELETON_CONFIG, completarLadoOculto, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, makeCoverProjection, drawSkeleton2D, View3D, createLifter, VideoPose3DLifter };
 })();
 // ---- sonido.mjs ----
 __mods["sonido"] = (() => {
@@ -5828,6 +5868,107 @@ const END_TEXT = {
 };
 
 return { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT };
+})();
+// ---- recorrido.mjs ----
+__mods["recorrido"] = (() => {
+/* ====================================================================
+   FitGram — medidor de recorrido (29-nov-2026, pedido de Elías).
+
+   Durante la prueba, una barra al costado muestra cuánto bajó la persona en la
+   repetición y dónde está la meta que la hace válida. El arco del ángulo ya
+   existía, pero en el celular casi no se notaba cuánto faltaba.
+
+   La meta sale de los mismos umbrales que usa el conteo (EX_CONFIG): el medidor
+   no decide nada, solo muestra lo que el conteo ya mira.
+     flexiones y fondos  ángulo del codo, de brazos estirados a ~90°
+     sentadillas         altura de la cadera respecto de la rodilla (paralelo);
+                         si no se ve, el ángulo de la rodilla
+   La plancha y las dominadas no tienen recorrido que mostrar (una es un tiempo,
+   la otra se juzga por el mentón).
+   ==================================================================== */
+
+const { EX_CONFIG } = __mods["exercises"];
+
+const ARRIBA_CODO = 165;     // brazos bien estirados: 0 % del recorrido
+const ARRIBA_CADERA = -0.9;  // de pie, la cadera queda ~0,9 muslos sobre la rodilla
+const ARRIBA_RODILLA = 170;
+
+const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * Cuánto del recorrido lleva la persona: 0 = arriba, 1 = justo en la meta; puede pasar de 1 (más profundo que la meta).
+ * @returns {number|null} null si la prueba no tiene recorrido o falta la señal
+ */
+function progreso(test, m) {
+  if (!m) return null;
+  if (test === 'pushup' || test === 'dip') {
+    if (!fin(m.elbow)) return null;
+    const meta = EX_CONFIG[test].bottomElbow;
+    return Math.max(0, (ARRIBA_CODO - m.elbow) / (ARRIBA_CODO - meta));
+  }
+  if (test === 'squat') {
+    const c = EX_CONFIG.squat;
+    if (fin(m.hipKnee)) return Math.max(0, (m.hipKnee - ARRIBA_CADERA) / (-c.parallelTol - ARRIBA_CADERA));
+    if (fin(m.knee)) return Math.max(0, (ARRIBA_RODILLA - m.knee) / (ARRIBA_RODILLA - c.bottomKnee));
+  }
+  return null;
+}
+
+/** Guarda lo más profundo de la repetición en curso; se reinicia al volver arriba. */
+function crearMarca() {
+  let max = 0;
+  return {
+    actualizar(p) {
+      if (p == null) return max;
+      if (p < 0.15 && max > 0.4) max = 0;   // volvió arriba: empieza otra repetición
+      if (p > max) max = p;
+      return max;
+    },
+    reset() { max = 0; },
+  };
+}
+
+/**
+ * Dibuja la barra a la derecha del área del video.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{x:number,y:number,w:number,h:number}} rect  área visible del video, en px de CSS
+ * @param {number} p      progreso actual (0..1+)
+ * @param {number} maxRep lo más profundo de esta repetición
+ */
+function dibujarRecorrido(ctx, rect, p, maxRep) {
+  // Entre el contador de arriba y la vista 3D de abajo (que ocupa el último ~40 % del escenario).
+  const H = Math.round(rect.h * 0.36), W = Math.max(14, Math.round(rect.w * 0.035));
+  const x = Math.round(rect.x + rect.w - W - 14), y0 = Math.round(rect.y + rect.h * 0.2);
+  const tope = 1.25;                               // la barra muestra hasta 25 % más profundo que la meta
+  const yDe = (v) => y0 + (Math.min(tope, Math.max(0, v)) / tope) * H;
+  const yMeta = yDe(1), llego = maxRep >= 1;
+  ctx.save();
+  // fondo
+  ctx.fillStyle = 'rgba(8,12,18,0.55)';
+  ctx.fillRect(x - 3, y0 - 3, W + 6, H + 6);
+  // relleno desde arriba (bajar = llenar)
+  ctx.fillStyle = llego ? '#3FBF7F' : '#2F9BD3';
+  ctx.fillRect(x, y0, W, yDe(p) - y0);
+  // lo más profundo de la repetición
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.fillRect(x - 3, yDe(maxRep) - 1.5, W + 6, 3);
+  // meta
+  ctx.strokeStyle = llego ? '#3FBF7F' : '#FFFFFF';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash?.([5, 4]);
+  ctx.beginPath(); ctx.moveTo(x - 8, yMeta); ctx.lineTo(x + W + 4, yMeta); ctx.stroke();
+  ctx.setLineDash?.([]);
+  // textos
+  ctx.font = '700 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,12,18,0.85)';
+  const txt = (t, ty, col) => { ctx.strokeText(t, x - 10, ty); ctx.fillStyle = col; ctx.fillText(t, x - 10, ty); };
+  txt(llego ? 'META ✓' : 'META', yMeta, llego ? '#3FBF7F' : '#FFFFFF');
+  txt(`${Math.round(Math.min(p, tope) * 100)} %`, y0 + 8, '#FFFFFF');
+  ctx.restore();
+}
+
+return { progreso, crearMarca, dibujarRecorrido };
 })();
 // ---- sensors.mjs ----
 __mods["sensors"] = (() => {
@@ -7983,6 +8124,7 @@ __mods["app"] = (() => {
 const { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips, fitnessProfile } = __mods["norms"];
 const { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, queFalta } = __mods["exercises"];
 const { siluetaPara, opacidadSilueta } = __mods["silueta"];
+const { progreso, crearMarca, dibujarRecorrido } = __mods["recorrido"];
 const { datosTelarana, svgTelarana } = __mods["telarana"];
 const { crearEstabilizador } = __mods["estabilizar"];
 const { synthSession } = __mods["synth"];
@@ -8333,6 +8475,7 @@ const Runner = {
     if (mode === 'live' && Sensors.permission !== 'denied') {
       try { this.tiltEst = createTiltEstimator({ facing: S.settings.facing }); Sensors.start(this.tiltEst, { facing: S.settings.facing }); } catch { this.tiltEst = null; }
     }
+    this.marcaRec = crearMarca();
     this.rec = []; this.lastRecT = -1e9; this.st = null; this.frame = null; this.lastRaw = null; this.phase = 'preview'; this.empezo = null; this.girada = false;
     this.huboCuadro = false; this.fallosSeguidos = 0; this.fallosTotal = 0;
     this.lastCount = 0;
@@ -9098,8 +9241,16 @@ const Runner = {
       if (this.test === 'plank' && (m.line ?? m.hip) != null) angles.push({ joint: `${side}_hip`, value: m.line ?? m.hip, between: [`${side}_shoulder`, `${side}_ankle`] });
     }
     try {
-      drawSkeleton2D(ctx, frame, { width: this.cw, height: this.ch, project, mirror, colors: COLORS, angles, highlight: angles.map((a) => a.joint) });
+      drawSkeleton2D(ctx, frame, { width: this.cw, height: this.ch, project, mirror, colors: COLORS, angles, highlight: angles.map((a) => a.joint), completarOculto: true });
     } catch (e) { console.warn('drawSkeleton2D', e); }
+    // Medidor de recorrido (pedido de Elías): cuánto bajó en esta repetición y dónde está la meta.
+    if (S.settings.angles && this.phase === 'active') {
+      const p = progreso(this.test, m);
+      if (p != null) {
+        const rect = this.mode === 'demo' ? { x: 0, y: 0, w: this.cw, h: this.ch } : this.contentRect(frame.aspect);
+        try { dibujarRecorrido(ctx, rect, p, this.marcaRec.actualizar(p)); } catch (e) { console.warn('recorrido', e); }
+      }
+    }
     if (this.view && S.settings.show3d) {
       const pts = this.lifter.lift(frame);
       if (pts) { try { this.view.setPose(pts); this.view.render(); } catch (e) { console.warn('View3D', e); } }

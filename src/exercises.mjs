@@ -344,7 +344,8 @@ function stateOf(S) {
   const timed = S.timed && S.timed.until > S.eff ? { level: S.timed.level, msg: S.timed.msg } : null;
   const cue = !live ? null : !S.visible ? { level: 'bad', msg: MSG.notVisible } : S.sticky ? { ...S.sticky } : timed;
   return { test: S.test, phase: S.phase, value: S.value, invalid: S.invalid, cue, events: S.events.splice(0),
-    metrics: { elbow: r1(m.elbow), knee: r1(m.knee), hip: r1(m.hip), line: r1(m.line), torso: r1(m.torso) },
+    metrics: { elbow: r1(m.elbow), knee: r1(m.knee), hip: r1(m.hip), line: r1(m.line), torso: r1(m.torso),
+      hipKnee: finite(m.hipKnee) ? Math.round(m.hipKnee * 100) / 100 : null },
     visible: S.visible, log: S.log.map((e) => ({ ...e })), endReason: S.endReason,
     // Segundos en que la app NO estuvo mirando: detector sin encontrar a nadie
     // o cuadros que llegaron tarde. Las repeticiones que pasen ahí no se

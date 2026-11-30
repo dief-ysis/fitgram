@@ -36,9 +36,9 @@ const SKELETON_CONFIG = Object.freeze({
     boneWidth: 4.5, outlineWidth: 1.25, outlineColor: 'rgba(8,12,18,0.72)',
     jointRadius: 4, ringWidth: 1.5, ringColor: 'rgba(255,255,255,0.92)',
     footWidthFactor: 0.7, fadedAlpha: 0.38, dash: 6,
-    highlightFactor: 2.0, angleRadius: 24, angleFill: 'rgba(255,255,255,0.20)',
+    highlightFactor: 2.0, angleRadius: 34, angleFill: 'rgba(255,255,255,0.32)',
     labelFont: '700 {px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-    labelSize: 14, labelColor: '#FFFFFF', labelOutline: 'rgba(8,12,18,0.85)',
+    labelSize: 18, labelColor: '#FFFFFF', labelOutline: 'rgba(8,12,18,0.85)',
   }),
   view3D: Object.freeze({
     fovDeg: 32,                 // campo visual en el lado más corto del canvas
@@ -471,7 +471,7 @@ function drawSkeleton2D(ctx, frame, opts = {}) {
   const col = resolveColors(opts.colors);
   const sideColor = [col.axial, col.left, col.right];
   const s = opts.scale > 0 ? opts.scale : 1;
-  const lm = frame.lm;
+  const lm = opts.completarOculto ? completarLadoOculto(frame.lm, minVis) : frame.lm;
   const h = blazeposeToH36M(lm);
   for (let i = 0; i < SK_NSLOT; i++) {
     const p = i < 17 ? h[i] : lm[SK_FOOT_BP[i - 17]];
@@ -553,6 +553,45 @@ function drawSkeleton2D(ctx, frame, opts = {}) {
     for (const spec of opts.angles) skDrawAngle(ctx, spec, cfg, s, width, height);
   }
   ctx.restore();
+}
+
+/* Lado oculto (29-nov, pedido de Elías). De perfil, el brazo y la pierna del lado lejano quedan tapados y MediaPipe
+   los adivina: saltan y se doblan raro, y Vector se ve mal justo durante la evaluación. Si un lado se ve y el otro no,
+   el oculto se dibuja copiando el visible, desplazado lo mismo que su hombro o su cadera (de perfil los dos brazos y las
+   dos piernas van casi paralelos). Sigue tenue y punteado, porque es una estimación. Solo afecta el dibujo: la medición
+   ya usa el lado que mejor se ve. */
+const CADENAS_OCULTAS = Object.freeze([
+  // [ancla izquierda, ancla derecha, partes izquierdas, partes derechas] en índices BlazePose
+  [11, 12, [13, 15, 17, 19, 21], [14, 16, 18, 20, 22]],          // brazo: codo, muñeca, meñique, índice, pulgar
+  [23, 24, [25, 27, 29, 31], [26, 28, 30, 32]],                  // pierna: rodilla, tobillo, talón, punta del pie
+]);
+
+/** Copia de `lm` con el brazo y la pierna ocultos rehechos a partir del lado visible (ver arriba). */
+function completarLadoOculto(lm, minVis = SKELETON_CONFIG.minVisibility) {
+  if (!Array.isArray(lm) || lm.length < 33) return lm;
+  const vis = (i) => (lm[i] ? visOf(lm[i]) : 0);
+  const ok = (i) => lm[i] && Number.isFinite(lm[i].x) && Number.isFinite(lm[i].y);
+  const media = (ids) => ids.reduce((a, i) => a + vis(i), 0) / ids.length;
+  let out = lm;
+  for (const [al, ar, il, ir] of CADENAS_OCULTAS) {
+    const vl = media(il.slice(0, 2)), vr = media(ir.slice(0, 2));   // codo y muñeca / rodilla y tobillo deciden
+    let cerca, lejos, ac, aj;
+    if (vl >= minVis && vr < minVis) { cerca = il; lejos = ir; ac = al; aj = ar; }
+    else if (vr >= minVis && vl < minVis) { cerca = ir; lejos = il; ac = ar; aj = al; }
+    else continue;
+    if (!ok(ac) || !ok(aj)) continue;
+    const dx = lm[aj].x - lm[ac].x, dy = lm[aj].y - lm[ac].y;
+    const dz = Number.isFinite(lm[aj].z) && Number.isFinite(lm[ac].z) ? lm[aj].z - lm[ac].z : 0;
+    if (out === lm) out = lm.slice();
+    cerca.forEach((ic, k) => {
+      if (!ok(ic)) return;
+      const p = lm[ic], q = { ...p, x: p.x + dx, y: p.y + dy, visibility: Math.min(vis(lejos[k]), minVis * 0.99) };
+      if (Number.isFinite(p.z)) q.z = p.z + dz;
+      delete q.v;
+      out[lejos[k]] = q;
+    });
+  }
+  return out;
 }
 
 /** Dibuja un arco de ángulo + la etiqueta "92°" (ver opts.angles de drawSkeleton2D). */
@@ -1316,4 +1355,4 @@ class VideoPose3DLifter {
   }
 }
 
-export { SKELETON_CONFIG, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, makeCoverProjection, drawSkeleton2D, View3D, createLifter, VideoPose3DLifter };
+export { SKELETON_CONFIG, completarLadoOculto, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, makeCoverProjection, drawSkeleton2D, View3D, createLifter, VideoPose3DLifter };
