@@ -5,9 +5,9 @@ import { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, que
 import { siluetaPara, opacidadSilueta } from './silueta.mjs';
 import { progreso, crearMarca, dibujarRecorrido } from './recorrido.mjs';
 import { datosTelarana, svgTelarana } from './telarana.mjs';
-import { crearEstabilizador } from './estabilizar.mjs';
+import { crearEstabilizador, crearLargosFijos } from './estabilizar.mjs';
 import { synthSession } from './synth.mjs';
-import { SKELETON_CONFIG, H36M, toJoints, PoseSmoother, drawSkeleton2D, View3D, createLifter } from './skeleton.mjs';
+import { SKELETON_CONFIG, H36M, toJoints, PoseSmoother, drawSkeleton2D, View3D, createLifter, completarLadoOculto } from './skeleton.mjs';
 import * as Hist from './history.mjs';
 import * as Val from './validation.mjs';
 import * as Cal from './calidad.mjs';
@@ -340,6 +340,7 @@ const Runner = {
     this.smoother = new PoseSmoother();
     // Solo para dibujar y grabar: sostiene un rato los puntos que dejan de verse (el conteo usa los cuadros tal cual).
     this.estab = crearEstabilizador(); this.estabRec = crearEstabilizador();
+    this.largos = crearLargosFijos(); this.largosRec = crearLargosFijos();
     this.jitter = Cal.createJitterTracker();
     this.avisoCalidad = 0;
     this.lifter = createLifter('mediapipe');
@@ -540,7 +541,7 @@ const Runner = {
     if (this.mode === 'demo') {
       this.demoT0 = performance.now();
       this.analyzer = createAnalyzer(this.test, { sex: S.profile.sex });
-      this.smoother.reset?.(); this.estab?.reiniciar(); this.estabRec?.reiniciar();
+      this.smoother.reset?.(); this.estab?.reiniciar(); this.estabRec?.reiniciar(); this.largos?.reiniciar(); this.largosRec?.reiniciar();
       this.level?.reset(); this.tilt = null; this.tiltLocked = false;
       this.countdown(3, () => { this.demoT0 = performance.now(); this.beginActive(this.demo.frames[0]?.t ?? 0, true); });
       return;
@@ -917,7 +918,7 @@ const Runner = {
     const v = $('video');
     $('btn-start').hidden = true; $('btn-stop').hidden = false;
     this.phase = 'arming'; this.armOkSince = null; this.armBadSince = null;
-    this.smoother.reset?.(); this.estab?.reiniciar(); this.estabRec?.reiniciar();
+    this.smoother.reset?.(); this.estab?.reiniciar(); this.estabRec?.reiniciar(); this.largos?.reiniciar(); this.largosRec?.reiniciar();
     this.level?.reset(); this.tilt = null; this.tiltLocked = false;
     this.jitter?.reset();
     this.videoOffset = Engine.lastTs + 1000;
@@ -1080,8 +1081,15 @@ const Runner = {
     this.draw(this.estab.aplicar(frame));
   },
 
+  /** Puntos 3D para dibujar o guardar: lado oculto rehecho desde el visible y largos de hueso fijos. */
+  levantar3D(frame, largos) {
+    const f = frame?.world ? { ...frame, world: completarLadoOculto(frame.world) } : frame;
+    const pts = this.lifter.lift(f);
+    return pts ? largos.aplicar(pts) : pts;
+  },
+
   record(frame) {
-    const pts = this.lifter.lift(frame);
+    const pts = this.levantar3D(frame, this.largosRec);
     if (!pts) return;
     const arr = new Float32Array(51);
     for (let i = 0; i < 17; i++) { const p = pts[i]; arr[i * 3] = p.x; arr[i * 3 + 1] = p.y; arr[i * 3 + 2] = p.z; }
@@ -1131,7 +1139,7 @@ const Runner = {
       }
     }
     if (this.view && S.settings.show3d) {
-      const pts = this.lifter.lift(frame);
+      const pts = this.levantar3D(frame, this.largos);
       if (pts) { try { this.view.setPose(pts); this.view.render(); } catch (e) { console.warn('View3D', e); } }
     }
   },

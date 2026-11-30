@@ -55,3 +55,43 @@ test('no cambia la entrada y aguanta cuadros vacíos', () => {
   assert.equal(JSON.stringify(f), copia);
   assert.equal(e.aplicar(null), null);
 });
+
+/* ------------------------------------------------- largos de hueso fijos en el 3D (29-nov) */
+import { crearLargosFijos } from '../src/estabilizar.mjs';
+
+/** Esqueleto H36M de pie con la canilla izquierda de largo `canilla` y el codo izquierdo doblado. */
+function pose17(canilla = 0.4) {
+  const P = Array.from({ length: 17 }, () => ({ x: 0, y: 0, z: 0, v: 0.9 }));
+  const set = (i, x, y, z = 0) => { P[i] = { x, y, z, v: 0.9 }; };
+  set(0, 0, 0); set(1, -0.1, 0); set(2, -0.1, 0.4); set(3, -0.1, 0.8);
+  set(4, 0.1, 0); set(5, 0.1, 0.4); set(6, 0.1, 0.4 + canilla);
+  set(7, 0, -0.25); set(8, 0, -0.5); set(9, 0, -0.6); set(10, 0, -0.75);
+  set(11, 0.18, -0.5); set(12, 0.18, -0.25); set(13, 0.38, -0.25);
+  set(14, -0.18, -0.5); set(15, -0.18, -0.25); set(16, -0.18, 0);
+  return P;
+}
+
+test('largos fijos: un cuadro con la canilla encogida se corrige al largo aprendido', () => {
+  const L = crearLargosFijos();
+  for (let k = 0; k < 20; k++) L.aplicar(pose17(0.4));
+  const out = L.aplicar(pose17(0.1));               // MediaPipe la encogió a 10 cm
+  const largo = Math.hypot(out[6].x - out[5].x, out[6].y - out[5].y);
+  assert.ok(Math.abs(largo - 0.4) < 0.02, `canilla ${largo}`);
+  assert.ok(out[6].y > out[5].y, 'mantiene la dirección (hacia abajo)');
+});
+
+test('largos fijos: no cambian los ángulos de las articulaciones', () => {
+  const L = crearLargosFijos();
+  for (let k = 0; k < 20; k++) L.aplicar(pose17());
+  const P = pose17(); P[13] = { x: 0.18 + 0.05, y: -0.25 + 0.05, z: 0.02, v: 0.9 };   // antebrazo corto y torcido
+  const out = L.aplicar(P);
+  const ang = (a, b, c) => { const u = [a.x - b.x, a.y - b.y, a.z - b.z], w = [c.x - b.x, c.y - b.y, c.z - b.z];
+    return Math.acos((u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / Math.hypot(...u) / Math.hypot(...w)); };
+  assert.ok(Math.abs(ang(P[11], P[12], P[13]) - ang(out[11], out[12], out[13])) < 1e-9);
+});
+
+test('largos fijos: sin muestras suficientes deja el esqueleto como llegó', () => {
+  const L = crearLargosFijos();
+  const P = pose17(0.1), out = L.aplicar(P);
+  assert.equal(out[6].y, P[6].y);
+});

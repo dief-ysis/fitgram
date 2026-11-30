@@ -77,4 +77,74 @@ function crearEstabilizador(cfg = ESTAB_CONFIG) {
   };
 }
 
-export { ESTAB_CONFIG, crearEstabilizador };
+/* --------------------------------------------------------------------
+   Largos de hueso fijos en el 3D (29-nov-2026). En los esqueletos exportados
+   de las pruebas del 25 y 26-nov, el mismo hueso cambiaba de largo entre un 10
+   y un 27 % (un antebrazo de 6 cm en un cuadro y de 30 en otro), y por eso la
+   vista 3D se deformaba. Un cuerpo no cambia de largo: se aprende el largo de
+   cada hueso de la persona (mediana de los cuadros en que se ve, promediando
+   izquierda y derecha) y se rehace el esqueleto desde la pelvis conservando la
+   DIRECCIÓN de cada hueso. Los ángulos no cambian (dependen solo de las
+   direcciones), así que tampoco cambia lo que se mediría con ellos.
+   -------------------------------------------------------------------- */
+
+/** Huesos H36M en orden desde la raíz: [padre, hijo]. */
+const HUESOS = Object.freeze([
+  [0, 1], [1, 2], [2, 3], [0, 4], [4, 5], [5, 6],
+  [0, 7], [7, 8], [8, 9], [9, 10], [8, 11], [11, 12], [12, 13], [8, 14], [14, 15], [15, 16],
+]);
+/** Pares izquierda/derecha (índices en HUESOS) que deben medir lo mismo. */
+const PARES = Object.freeze([[0, 3], [1, 4], [2, 5], [10, 13], [11, 14], [12, 15]]);
+
+const LARGOS_CONFIG = Object.freeze({ visMin: 0.5, ventana: 150, minMuestras: 8 });
+
+/**
+ * @returns {{aplicar: (pts: Array<{x,y,z,v}>) => Array<{x,y,z,v}>, largos: () => Array<number|null>, reiniciar: () => void}}
+ */
+function crearLargosFijos(cfg = LARGOS_CONFIG) {
+  let muestras = HUESOS.map(() => []);
+  const reiniciar = () => { muestras = HUESOS.map(() => []); };
+  const largo = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+  const bien = (p) => p && fin(p.x) && fin(p.y) && visDe(p) >= cfg.visMin;
+  const mediana = (xs) => { const a = xs.slice().sort((p, q) => p - q), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+
+  const largos = () => {
+    const med = muestras.map((xs) => (xs.length >= cfg.minMuestras ? mediana(xs) : null));
+    const out = med.slice();
+    for (const [i, j] of PARES) {
+      if (med[i] != null && med[j] != null) out[i] = out[j] = (med[i] + med[j]) / 2;
+      else if (med[i] != null) out[j] = med[i];
+      else if (med[j] != null) out[i] = med[j];
+    }
+    return out;
+  };
+
+  return {
+    aplicar(pts) {
+      if (!Array.isArray(pts) || pts.length < 17) return pts;
+      HUESOS.forEach(([a, b], k) => {
+        if (bien(pts[a]) && bien(pts[b])) {
+          const L = largo(pts[a], pts[b]);
+          if (L > 1e-4) { muestras[k].push(L); if (muestras[k].length > cfg.ventana) muestras[k].shift(); }
+        }
+      });
+      const Ls = largos();
+      const out = pts.map((p) => (p ? { ...p } : p));
+      HUESOS.forEach(([a, b], k) => {
+        const L = Ls[k], pa = pts[a], pb = pts[b];
+        if (L == null || !pa || !pb || ![pa.x, pa.y, pb.x, pb.y].every(fin)) return;
+        const dx = pb.x - pa.x, dy = pb.y - pa.y, dz = (pb.z || 0) - (pa.z || 0), n = Math.hypot(dx, dy, dz);
+        if (!(n > 1e-6)) return;
+        // El hijo cuelga del padre YA corregido, con la dirección original y el largo aprendido.
+        out[b].x = out[a].x + (dx / n) * L;
+        out[b].y = out[a].y + (dy / n) * L;
+        out[b].z = (out[a].z || 0) + (dz / n) * L;
+      });
+      return out;
+    },
+    largos,
+    reiniciar,
+  };
+}
+
+export { ESTAB_CONFIG, crearEstabilizador, LARGOS_CONFIG, crearLargosFijos };
