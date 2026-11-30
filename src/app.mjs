@@ -7,7 +7,7 @@ import { progreso, crearMarca, dibujarRecorrido } from './recorrido.mjs';
 import { datosTelarana, svgTelarana } from './telarana.mjs';
 import { crearEstabilizador, crearLargosFijos } from './estabilizar.mjs';
 import { synthSession } from './synth.mjs';
-import { SKELETON_CONFIG, H36M, toJoints, PoseSmoother, drawSkeleton2D, View3D, createLifter, completarLadoOculto } from './skeleton.mjs';
+import { SKELETON_CONFIG, H36M, toJoints, PoseSmoother, drawSkeleton2D, View3D, createLifter, completarLadoOculto, ZONAS, zonaDeAviso } from './skeleton.mjs';
 import * as Hist from './history.mjs';
 import * as Val from './validation.mjs';
 import * as Cal from './calidad.mjs';
@@ -355,7 +355,7 @@ const Runner = {
     if (mode === 'live' && Sensors.permission !== 'denied') {
       try { this.tiltEst = createTiltEstimator({ facing: S.settings.facing }); Sensors.start(this.tiltEst, { facing: S.settings.facing }); } catch { this.tiltEst = null; }
     }
-    this.marcaRec = crearMarca();
+    this.marcaRec = crearMarca(); this.avisoVector = null;
     this.rec = []; this.lastRecT = -1e9; this.st = null; this.frame = null; this.lastRaw = null; this.phase = 'preview'; this.empezo = null; this.girada = false;
     this.huboCuadro = false; this.fallosSeguidos = 0; this.fallosTotal = 0;
     this.lastCount = 0;
@@ -1128,7 +1128,9 @@ const Runner = {
       if (this.test === 'plank' && (m.line ?? m.hip) != null) angles.push({ joint: `${side}_hip`, value: m.line ?? m.hip, between: [`${side}_shoulder`, `${side}_ankle`] });
     }
     try {
-      drawSkeleton2D(ctx, frame, { width: this.cw, height: this.ch, project, mirror, colors: COLORS, angles, highlight: angles.map((a) => a.joint), completarOculto: true });
+      const ahora = performance.now(), av = this.avisoVector;
+      const alerta = av && ahora < av.hasta ? { slots: av.slots, fuerza: 0.6 + 0.4 * Math.sin((ahora - av.desde) / 120) } : null;
+      drawSkeleton2D(ctx, frame, { width: this.cw, height: this.ch, project, mirror, colors: COLORS, angles, highlight: angles.map((a) => a.joint), completarOculto: true, estilo: 'vector', alerta });
     } catch (e) { console.warn('drawSkeleton2D', e); }
     // Medidor de recorrido (pedido de Elías): cuánto bajó en esta repetición y dónde está la meta.
     if (S.settings.angles && this.phase === 'active') {
@@ -1216,6 +1218,11 @@ const Runner = {
       $('hud-tr-sub').textContent = `no válidas: ${st.invalid || 0}`;
     }
     this.renderCells(st.metrics || {});
+    // Aviso en el cuerpo de Vector: la parte responsable se pone roja un momento (pedido de Elías).
+    if (st.cue && st.cue.level !== 'good') {
+      const zona = zonaDeAviso(st.cue.msg, EX_CONFIG.msg);
+      if (zona) this.avisoVector = { slots: new Set(ZONAS[zona]), desde: this.avisoVector?.zona === zona ? this.avisoVector.desde : performance.now(), zona, hasta: performance.now() + 1200 };
+    }
     if (st.cue) this.cue({ ...st.cue, msg: this.detalle(st.cue.msg) }); else if (Date.now() - this.lastCueAt > 1500) this.cue(null);
     if (!plank && st.log) {
       const box = $('replog');

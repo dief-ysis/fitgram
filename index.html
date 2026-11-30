@@ -3329,7 +3329,8 @@ function drawSkeleton2D(ctx, frame, opts = {}) {
   const project = typeof opts.project === 'function' ? opts.project
     : (nx, ny) => [(mirror ? 1 - nx : nx) * width, ny * height];
   const minVis = opts.minVisibility ?? SKELETON_CONFIG.minVisibility;
-  const col = resolveColors(opts.colors);
+  const vector = opts.estilo === 'vector';
+  const col = vector ? VECTOR_ESTILO.colores : resolveColors(opts.colors);
   const sideColor = [col.axial, col.left, col.right];
   const s = opts.scale > 0 ? opts.scale : 1;
   const lm = opts.completarOculto ? completarLadoOculto(frame.lm, minVis) : frame.lm;
@@ -3362,29 +3363,46 @@ function drawSkeleton2D(ctx, frame, opts = {}) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const dashes = typeof ctx.setLineDash === 'function';
-  const bw = cfg.boneWidth * s, ow = cfg.outlineWidth * s, jr = cfg.jointRadius * s, rw = cfg.ringWidth * s;
+  let bw = cfg.boneWidth * s, ow = cfg.outlineWidth * s, jr = cfg.jointRadius * s, rw = cfg.ringWidth * s;
+  let halo = cfg.outlineColor, tronco = 0;
+  if (vector) {
+    // Vector: grosor proporcional al tronco (como la silueta guía), halo blanco y articulaciones blancas con aro de color.
+    tronco = skFinite2(0) && skFinite2(8) ? Math.hypot(SK_PX[0] - SK_PX[8], SK_PY[0] - SK_PY[8]) : 0;
+    bw = Math.max(4 * s, tronco * VECTOR_ESTILO.grosor); ow = Math.max(1.5, bw * 0.3);
+    jr = bw * 0.45; rw = Math.max(1.5, bw * 0.3); halo = VECTOR_ESTILO.halo;
+  }
+  const alerta = opts.alerta && opts.alerta.slots ? opts.alerta : null;
+  const enAlerta = (i) => !!alerta && alerta.slots.has(i);
   for (let n = 0; n < SK_NSEG + SK_NSLOT; n++) {
     const item = SK_ORDER2[n];
     if (item < SK_NSEG) {
       const [a, b] = SK_SEGS[item];
       if (!skFinite2(a) || !skFinite2(b)) continue;
+      if (vector && (b === 9 || b === 10)) continue;          // la cabeza de Vector es un círculo (se dibuja al final)
       const faded = Math.min(SK_PV[a], SK_PV[b]) < minVis;
       const w = item >= 16 ? bw * cfg.footWidthFactor : bw;
+      const rojo = enAlerta(a) && enAlerta(b);
       ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
       if (dashes) ctx.setLineDash(faded ? [w * 0.9, w * 1.9] : []);
       ctx.beginPath();
       ctx.moveTo(SK_PX[a], SK_PY[a]);
       ctx.lineTo(SK_PX[b], SK_PY[b]);
-      ctx.strokeStyle = cfg.outlineColor;
+      if (rojo) {                                              // resplandor rojo que late con el aviso
+        ctx.save(); ctx.globalAlpha *= 0.55 * alerta.fuerza; ctx.strokeStyle = VECTOR_ESTILO.alerta;
+        ctx.lineWidth = w * 3.4 + 2 * ow; ctx.stroke(); ctx.restore();
+      }
+      ctx.strokeStyle = halo;
       ctx.lineWidth = w + 2 * ow;
       ctx.stroke();
-      ctx.strokeStyle = sideColor[SK_SLOT_SIDE[b]];
+      ctx.strokeStyle = rojo ? VECTOR_ESTILO.alerta : sideColor[SK_SLOT_SIDE[b]];
       ctx.lineWidth = w;
       ctx.stroke();
     } else {
       const i = item - SK_NSEG;
       if (!skFinite2(i)) continue;
-      const x = SK_PX[i], y = SK_PY[i], faded = SK_PV[i] < minVis, color = sideColor[SK_SLOT_SIDE[i]];
+      if (vector && (i === 9 || i === 10)) continue;
+      const x = SK_PX[i], y = SK_PY[i], faded = SK_PV[i] < minVis;
+      const color = enAlerta(i) ? VECTOR_ESTILO.alerta : sideColor[SK_SLOT_SIDE[i]];
       const r = jr * (i >= 17 ? 0.7 : i === 7 ? 0.75 : 1) * (hi.has(i) ? 1.25 : 1);
       if (dashes) ctx.setLineDash([]);
       if (hi.has(i)) {
@@ -3398,9 +3416,10 @@ function drawSkeleton2D(ctx, frame, opts = {}) {
       }
       ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
       if (!faded) {
-        ctx.beginPath(); ctx.arc(x, y, r + rw + ow, 0, TWO_PI); ctx.fillStyle = cfg.outlineColor; ctx.fill();
-        ctx.beginPath(); ctx.arc(x, y, r + rw, 0, TWO_PI); ctx.fillStyle = cfg.ringColor; ctx.fill();
-        ctx.beginPath(); ctx.arc(x, y, r, 0, TWO_PI); ctx.fillStyle = color; ctx.fill();
+        // Vector: aro de color y centro blanco; estilo clásico: aro blanco y centro de color.
+        ctx.beginPath(); ctx.arc(x, y, r + rw + ow, 0, TWO_PI); ctx.fillStyle = halo; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, r + rw, 0, TWO_PI); ctx.fillStyle = vector ? color : cfg.ringColor; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, r, 0, TWO_PI); ctx.fillStyle = vector ? '#FFFFFF' : color; ctx.fill();
       } else {
         ctx.beginPath(); ctx.arc(x, y, r, 0, TWO_PI); ctx.fillStyle = color; ctx.fill();
         if (dashes) ctx.setLineDash([2 * s, 2 * s]);
@@ -3410,10 +3429,58 @@ function drawSkeleton2D(ctx, frame, opts = {}) {
   }
   if (dashes) ctx.setLineDash([]);
   ctx.globalAlpha = 1;
+  if (vector) skCabezaVector(ctx, tronco, bw, enAlerta(9) || enAlerta(10));
   if (Array.isArray(opts.angles)) {
     for (const spec of opts.angles) skDrawAngle(ctx, spec, cfg, s, width, height);
   }
   ctx.restore();
+}
+
+/* Estilo Vector (29-nov): el esqueleto en vivo con la cara de la mascota del pitch, igual que la silueta guía. */
+const VECTOR_ESTILO = Object.freeze({
+  colores: Object.freeze({ axial: '#222427', left: '#3D9EDB', right: '#E8633F' }),
+  halo: 'rgba(255,255,255,0.88)',
+  alerta: '#FF1F3D',          // rojo intenso: tiene que distinguirse del naranja del lado derecho
+  grosor: 0.085,     // grosor del hueso como fracción del largo del tronco (pelvis–tórax)
+  cabeza: 0.3,       // radio de la cabeza como fracción del tronco
+});
+
+/** Cabeza redonda de Vector: entre la nariz y la coronilla, con halo blanco. */
+function skCabezaVector(ctx, tronco, bw, rojo) {
+  const ok9 = skFinite2(9), ok10 = skFinite2(10);
+  if (!ok9 && !ok10) return;
+  const cx = ok9 && ok10 ? (SK_PX[9] + SK_PX[10]) / 2 : ok10 ? SK_PX[10] : SK_PX[9];
+  const cy = ok9 && ok10 ? (SK_PY[9] + SK_PY[10]) / 2 : ok10 ? SK_PY[10] : SK_PY[9];
+  const r = Math.max(bw * 1.4, tronco * VECTOR_ESTILO.cabeza * 0.75);
+  // cuello: del tórax al borde de la cabeza
+  if (skFinite2(8)) {
+    ctx.beginPath(); ctx.moveTo(SK_PX[8], SK_PY[8]); ctx.lineTo(cx, cy);
+    ctx.strokeStyle = VECTOR_ESTILO.halo; ctx.lineWidth = bw * 1.6; ctx.stroke();
+    ctx.strokeStyle = VECTOR_ESTILO.colores.axial; ctx.lineWidth = bw; ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, TWO_PI);
+  ctx.fillStyle = rojo ? VECTOR_ESTILO.alerta : VECTOR_ESTILO.colores.axial; ctx.fill();
+  ctx.strokeStyle = VECTOR_ESTILO.halo; ctx.lineWidth = Math.max(2, bw * 0.45); ctx.stroke();
+}
+
+/* Avisos en el cuerpo (29-nov, pedido de Elías): cuando la app corrige, la parte responsable se pone roja.
+   Casillas: 0 pelvis, 1/4 caderas, 2/5 rodillas, 3/6 tobillos, 7 columna, 8 tórax, 9 nariz, 10 cabeza,
+   11/14 hombros, 12/15 codos, 13/16 muñecas, 17-20 pies. */
+const ZONAS = Object.freeze({
+  brazos: Object.freeze([11, 12, 13, 14, 15, 16]),
+  piernas: Object.freeze([1, 2, 3, 4, 5, 6, 17, 18, 19, 20]),
+  tronco: Object.freeze([0, 1, 4, 7, 8]),
+  cabeza: Object.freeze([8, 9, 10]),
+});
+
+/** Zona del cuerpo que corresponde a un aviso del analizador (textos de EX_CONFIG.msg), o null. */
+function zonaDeAviso(msg, M) {
+  if (!msg || !M) return null;
+  if ([M.extend, M.lower, M.extendDown, M.extendUp, M.dipDepth, M.plankArms].includes(msg)) return 'brazos';
+  if ([M.depth, M.standUp, M.kneesStraight, M.noKick, M.noSwing].includes(msg)) return 'piernas';
+  if ([M.hipLow, M.hipHigh, M.raiseHip, M.lowerHip, M.standTall].includes(msg)) return 'tronco';
+  if (msg === M.chinOver) return 'cabeza';
+  return null;
 }
 
 /* Lado oculto (29-nov, pedido de Elías). De perfil, el brazo y la pierna del lado lejano quedan tapados y MediaPipe
@@ -4216,7 +4283,7 @@ class VideoPose3DLifter {
   }
 }
 
-return { SKELETON_CONFIG, completarLadoOculto, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, makeCoverProjection, drawSkeleton2D, View3D, createLifter, VideoPose3DLifter };
+return { SKELETON_CONFIG, VECTOR_ESTILO, ZONAS, zonaDeAviso, completarLadoOculto, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, makeCoverProjection, drawSkeleton2D, View3D, createLifter, VideoPose3DLifter };
 })();
 // ---- sonido.mjs ----
 __mods["sonido"] = (() => {
@@ -8200,7 +8267,7 @@ const { progreso, crearMarca, dibujarRecorrido } = __mods["recorrido"];
 const { datosTelarana, svgTelarana } = __mods["telarana"];
 const { crearEstabilizador, crearLargosFijos } = __mods["estabilizar"];
 const { synthSession } = __mods["synth"];
-const { SKELETON_CONFIG, H36M, toJoints, PoseSmoother, drawSkeleton2D, View3D, createLifter, completarLadoOculto } = __mods["skeleton"];
+const { SKELETON_CONFIG, H36M, toJoints, PoseSmoother, drawSkeleton2D, View3D, createLifter, completarLadoOculto, ZONAS, zonaDeAviso } = __mods["skeleton"];
 const Hist = __mods["history"];
 const Val = __mods["validation"];
 const Cal = __mods["calidad"];
@@ -8548,7 +8615,7 @@ const Runner = {
     if (mode === 'live' && Sensors.permission !== 'denied') {
       try { this.tiltEst = createTiltEstimator({ facing: S.settings.facing }); Sensors.start(this.tiltEst, { facing: S.settings.facing }); } catch { this.tiltEst = null; }
     }
-    this.marcaRec = crearMarca();
+    this.marcaRec = crearMarca(); this.avisoVector = null;
     this.rec = []; this.lastRecT = -1e9; this.st = null; this.frame = null; this.lastRaw = null; this.phase = 'preview'; this.empezo = null; this.girada = false;
     this.huboCuadro = false; this.fallosSeguidos = 0; this.fallosTotal = 0;
     this.lastCount = 0;
@@ -9321,7 +9388,9 @@ const Runner = {
       if (this.test === 'plank' && (m.line ?? m.hip) != null) angles.push({ joint: `${side}_hip`, value: m.line ?? m.hip, between: [`${side}_shoulder`, `${side}_ankle`] });
     }
     try {
-      drawSkeleton2D(ctx, frame, { width: this.cw, height: this.ch, project, mirror, colors: COLORS, angles, highlight: angles.map((a) => a.joint), completarOculto: true });
+      const ahora = performance.now(), av = this.avisoVector;
+      const alerta = av && ahora < av.hasta ? { slots: av.slots, fuerza: 0.6 + 0.4 * Math.sin((ahora - av.desde) / 120) } : null;
+      drawSkeleton2D(ctx, frame, { width: this.cw, height: this.ch, project, mirror, colors: COLORS, angles, highlight: angles.map((a) => a.joint), completarOculto: true, estilo: 'vector', alerta });
     } catch (e) { console.warn('drawSkeleton2D', e); }
     // Medidor de recorrido (pedido de Elías): cuánto bajó en esta repetición y dónde está la meta.
     if (S.settings.angles && this.phase === 'active') {
@@ -9409,6 +9478,11 @@ const Runner = {
       $('hud-tr-sub').textContent = `no válidas: ${st.invalid || 0}`;
     }
     this.renderCells(st.metrics || {});
+    // Aviso en el cuerpo de Vector: la parte responsable se pone roja un momento (pedido de Elías).
+    if (st.cue && st.cue.level !== 'good') {
+      const zona = zonaDeAviso(st.cue.msg, EX_CONFIG.msg);
+      if (zona) this.avisoVector = { slots: new Set(ZONAS[zona]), desde: this.avisoVector?.zona === zona ? this.avisoVector.desde : performance.now(), zona, hasta: performance.now() + 1200 };
+    }
     if (st.cue) this.cue({ ...st.cue, msg: this.detalle(st.cue.msg) }); else if (Date.now() - this.lastCueAt > 1500) this.cue(null);
     if (!plank && st.log) {
       const box = $('replog');

@@ -61,3 +61,19 @@ test('si los dos lados se ven, no toca nada', () => {
   const out = completarLadoOculto(perfil(), 0.5);
   assert.equal(out[26], perfil()[26].x === out[26].x ? out[26] : null, 'piernas visibles quedan igual');
 });
+
+/* ------------------------------------------------- avisos en el cuerpo de Vector (29-nov) */
+import { zonaDeAviso, ZONAS } from '../src/skeleton.mjs';
+
+test('cada aviso de técnica marca la parte del cuerpo que corresponde', () => {
+  const M = EX_CONFIG.msg;
+  assert.equal(zonaDeAviso(M.extend, M), 'brazos');
+  assert.equal(zonaDeAviso(M.lower, M), 'brazos');
+  assert.equal(zonaDeAviso(M.depth, M), 'piernas');
+  assert.equal(zonaDeAviso(M.hipLow, M), 'tronco');
+  assert.equal(zonaDeAviso(M.raiseHip, M), 'tronco');
+  assert.equal(zonaDeAviso(M.chinOver, M), 'cabeza');
+  assert.equal(zonaDeAviso(M.good, M), null, '¡Bien! no marca nada');
+  assert.equal(zonaDeAviso(M.notVisible, M), null);
+  for (const z of Object.values(ZONAS)) assert.ok(z.every((i) => i >= 0 && i <= 20));
+});
