@@ -22,7 +22,9 @@ const EX_CONFIG = Object.freeze({
     badCueSec: 2.0,          // ingeniería: un aviso de corrección queda en state.cue este tiempo
   }),
   pushup: Object.freeze({
-    topElbow: 150,           // CONTRACT / CSEP: brazos completamente extendidos arriba
+    topElbow: 145,           // CONTRACT / CSEP: brazos completamente extendidos (150°) con 5° de tolerancia por el error del ángulo,
+                             // como bottomElbow. 29-nov, esqueleto de David del 26-nov: con los brazos estirados el codo medido oscila
+                             // entre 144 y 156° y 6 de 24 subidas quedaron bajo 150 (Elías: «no empieza» y «no toma las primeras reps»)
     bottomElbow: 95,         // CONTRACT / CSEP: codos a ~90° abajo
     descentElbow: 140,       // ingeniería: histéresis, la repetición parte cuando el codo baja de esto
     partialRise: 30,         // ingeniería: una subida de >= 30° después del fondo ...
@@ -34,7 +36,7 @@ const EX_CONFIG = Object.freeze({
     lineHoldSec: 0.3,        // ingeniería: la línea debe quedar bajo minLine este tiempo en una repetición (una muestra ruidosa no es cadera hundida)
     startTorsoMax: 50,       // ingeniería: inclinación del torso en la posición inicial (la variante de rodillas se inclina ~35°)
     attemptElbow: 125,       // ingeniería: una bajada que nunca pasa de esto es un titubeo, no un intento de repetición (se ignora)
-    startElbowMin: 150,      // = topElbow: brazos extendidos antes de empezar
+    startElbowMin: 145,      // = topElbow: brazos extendidos antes de empezar
     pauseSec: 4,             // CONTRACT: ninguna repetición completa durante este tiempo después de la primera -> termina 'pause'
     firstRepSec: 15,         // CONTRACT: ninguna repetición este tiempo después del inicio -> termina 'pause'
     maxRepSec: 8,            // arreglo de revisión: una repetición lenta en curso puede durar esto antes de que la regla de no descansar termine la prueba
