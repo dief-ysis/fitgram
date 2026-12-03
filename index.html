@@ -310,6 +310,22 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 .game-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .game-hud { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-family: var(--font-cd); font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #f2f2f3; text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; }
 .game-cue { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-family: var(--font-cd); font-size: 20px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #f2f2f3; text-shadow: 0 1px 4px rgba(0,0,0,.9); pointer-events: none; }
+/* árbol de habilidades */
+#arbol-ramas .pill { font-size: 17px; padding: 0 4px; }
+#arbol-ramas .pill[aria-pressed="true"] { background: var(--rama); border-color: var(--rama); color: #fff; }
+.arbol-lista { display: flex; flex-direction: column; gap: 8px; }
+.arbol-nivel { margin-top: 10px; }
+.arbol-nodo { border: 1px solid var(--line); border-left: 4px solid var(--rama); padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.arbol-nodo p { margin: 0; }
+.arbol-nodo.bloqueado { opacity: .55; border-left-color: var(--line); }
+.arbol-nodo.dominado { background: color-mix(in srgb, var(--rama) 14%, var(--surface)); }
+.arbol-nodo.final { box-shadow: 0 0 0 1px var(--rama), 0 0 14px color-mix(in srgb, var(--rama) 45%, transparent); }
+.arbol-nodo.combo { border-left-color: #F2B632; }
+.arbol-cab { display: flex; align-items: center; gap: 10px; }
+.arbol-ico { width: 22px; text-align: center; font-weight: 700; color: var(--rama); }
+.arbol-tag { margin-left: auto; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #B8860B; border: 1px solid #F2B632; padding: 1px 6px; }
+.arbol-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.arbol-acciones .btn { width: auto; }
 .game-card { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); }
 .prof-val { font-family: var(--font-cd); font-size: 24px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -412,6 +428,15 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
         <span class="test-q">Para entretenerse. No es parte de la evaluación.</span>
       </span>
     </button>
+    <button class="game-card" id="btn-open-arbol" type="button">
+      <span class="test-n" aria-hidden="true">⌥</span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name">Árbol de habilidades</span>
+        <span class="test-q">Ejercicios que se desbloquean al dominar los anteriores.</span>
+      </span>
+    </button>
+    <button class="btn ghost" id="btn-instalar" type="button" hidden>Instalar FitGram en este teléfono</button>
+    <p class="small muted" id="instalar-ios" style="margin:0" hidden>Para instalarla en iPhone: botón Compartir → «Agregar a pantalla de inicio».</p>
     <p class="small muted" style="margin:0">Resultados referenciales. No reemplazan una evaluación profesional.</p>
   </section>
 
@@ -618,6 +643,17 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   </section>
 
   <!-- 7. Modo validación (para el equipo, no para quien se evalúa) -->
+  <section class="screen" id="scr-arbol" hidden>
+    <div>
+      <h1 class="screen-title">Árbol de habilidades</h1>
+      <p class="screen-sub" id="arbol-sub"></p>
+    </div>
+    <div class="pill-row" id="arbol-ramas"></div>
+    <div id="arbol-lista" class="arbol-lista"></div>
+    <p class="small muted" style="margin:0">Esquema de José Golborne. Los COMBO piden ejercicios de dos ramas.</p>
+    <div class="btn-row"><button class="btn ghost" id="btn-arbol-back" type="button">Volver</button></div>
+  </section>
+
   <section class="screen" id="scr-valid" hidden>
     <div>
       <h1 class="screen-title">Modo validación</h1>
@@ -765,6 +801,235 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 </script>
 <script type="module">
 const __mods = {};
+// ---- arbol.mjs ----
+__mods["arbol"] = (() => {
+/* ====================================================================
+   FitGram — árbol de habilidades (2-dic-2026).
+
+   Copia del esquema de José Golborne «Árbol de habilidades · autocarga»
+   (imagen del 1-dic-2026): 4 ramas, 6 niveles. Un ejercicio se desbloquea al
+   dominar todos sus requisitos; los COMBO piden requisitos de dos ramas.
+
+   ⚖️ Qué significa «dominar» cada ejercicio lo define José. Mientras tanto, la
+   persona lo marca a mano. El campo `meta` queda vacío para que José escriba
+   el criterio (ej. «3 series de 10 con buena técnica») sin tocar la lógica.
+   `juego` dice qué ejercicio del modo juego sirve para practicarlo.
+   ==================================================================== */
+
+const RAMAS = {
+  traccion: { nombre: 'Tracción', color: '#4A9EF0' },
+  empuje: { nombre: 'Empuje', color: '#EF6A4C' },
+  piernas: { nombre: 'Piernas', color: '#3DD68C' },
+  core: { nombre: 'Core', color: '#A57CF0' },
+};
+
+const NIVELES = ['Base', 'Fundamentos', 'Intermedio', 'Avanzado', 'Experto', 'Maestría'];
+
+// [id, nombre, rama, nivel (1-6), requisitos, extra]
+const FILAS = [
+  // Tracción
+  ['colgarse', 'Colgarse en barra', 'traccion', 1, []],
+  ['dom-australiana', 'Dominada australiana', 'traccion', 2, ['colgarse']],
+  ['retraccion-escapular', 'Retracción escapular', 'traccion', 2, ['colgarse']],
+  ['dom-negativa', 'Dominada negativa', 'traccion', 3, ['dom-australiana', 'retraccion-escapular']],
+  ['dominada', 'Dominada', 'traccion', 4, ['dom-negativa']],
+  ['dom-arquero', 'Dominada arquero', 'traccion', 5, ['dominada']],
+  ['dom-explosiva', 'Dominada explosiva', 'traccion', 5, ['dominada']],
+  ['dom-una-mano', 'Dominada a una mano', 'traccion', 6, ['dom-arquero'], { final: true }],
+  ['muscle-up', 'Muscle up', 'traccion', 6, ['dom-explosiva', 'fondos-paralelas'], { final: true, combo: true }],
+  // Empuje
+  ['fondos-banco', 'Fondos en banco', 'empuje', 1, []],
+  ['flex-pared', 'Flexión en pared', 'empuje', 1, []],
+  ['flex-inclinada', 'Flexión inclinada', 'empuje', 2, ['flex-pared']],
+  ['fondos-paralelas', 'Fondos en paralelas', 'empuje', 3, ['fondos-banco']],
+  ['flexion', 'Flexión de brazos', 'empuje', 3, ['flex-inclinada'], { juego: 'flexion' }],
+  ['pike', 'Pike push-up', 'empuje', 3, ['flex-inclinada']],
+  ['flex-aplauso', 'Flexión con aplauso', 'empuje', 4, ['flexion']],
+  ['flex-diamante', 'Flexión diamante', 'empuje', 4, ['flexion']],
+  ['parada-pared', 'Parada de manos en pared', 'empuje', 4, ['pike']],
+  ['flex-doble-aplauso', 'Flexión con doble aplauso', 'empuje', 5, ['flex-aplauso']],
+  ['flex-arquero', 'Flexión arquero', 'empuje', 5, ['flex-diamante']],
+  ['parada-libre', 'Parada de manos libre', 'empuje', 5, ['parada-pared']],
+  ['flex-una-mano', 'Flexión a una mano', 'empuje', 6, ['flex-arquero'], { final: true }],
+  ['flex-parada', 'Flexión en parada de manos', 'empuje', 6, ['parada-libre'], { final: true }],
+  // Piernas
+  ['sent-asistida', 'Sentadilla asistida', 'piernas', 1, []],
+  ['puente-gluteo', 'Puente de glúteo', 'piernas', 1, []],
+  ['sentadilla', 'Sentadilla', 'piernas', 2, ['sent-asistida'], { juego: 'sentadilla' }],
+  ['puente-una-pierna', 'Puente a una pierna', 'piernas', 2, ['puente-gluteo']],
+  ['sent-salto', 'Sentadilla con salto', 'piernas', 3, ['sentadilla']],
+  ['zancada', 'Zancada', 'piernas', 3, ['sentadilla']],
+  ['burpee', 'Burpee', 'piernas', 4, ['sent-salto', 'flexion'], { combo: true }],
+  ['bulgara', 'Sentadilla búlgara', 'piernas', 4, ['zancada']],
+  ['nordico-negativo', 'Curl nórdico negativo', 'piernas', 4, ['puente-una-pierna']],
+  ['pistol-asistido', 'Pistol asistido', 'piernas', 5, ['bulgara']],
+  ['nordico', 'Curl nórdico', 'piernas', 5, ['nordico-negativo']],
+  ['pistol', 'Pistol squat', 'piernas', 6, ['pistol-asistido'], { final: true }],
+  // Core
+  ['plancha', 'Plancha', 'core', 1, []],
+  ['hollow', 'Hollow hold', 'core', 2, ['plancha']],
+  ['plancha-lateral', 'Plancha lateral', 'core', 2, ['plancha']],
+  ['elev-piernas', 'Elevación de piernas', 'core', 3, ['hollow']],
+  ['rodillas-pecho', 'Rodillas al pecho colgado', 'core', 3, ['plancha-lateral']],
+  ['l-sit', 'L-sit', 'core', 4, ['elev-piernas']],
+  ['toes-bar', 'Toes to bar', 'core', 4, ['rodillas-pecho']],
+  ['v-sit', 'V-sit', 'core', 5, ['l-sit']],
+  ['dragon-negativo', 'Dragon flag negativo', 'core', 5, ['toes-bar']],
+  ['dragon-flag', 'Dragon flag', 'core', 6, ['v-sit', 'dragon-negativo'], { final: true }],
+];
+
+const NODOS = Object.fromEntries(FILAS.map(([id, nombre, rama, nivel, req, extra = {}]) =>
+  [id, { id, nombre, rama, nivel, req, combo: !!extra.combo, final: !!extra.final, juego: extra.juego || null, meta: extra.meta || '' }]));
+
+/** 'dominado' | 'disponible' | 'bloqueado' */
+function estado(id, dominados) {
+  if (dominados.has(id)) return 'dominado';
+  return NODOS[id].req.every((r) => dominados.has(r)) ? 'disponible' : 'bloqueado';
+}
+
+/** Marca o desmarca. Al desmarcar, también desmarca lo que dependía de él (ya no cumple requisitos). */
+function alternar(id, dominados) {
+  const d = new Set(dominados);
+  if (d.has(id)) {
+    const quitar = [id];
+    while (quitar.length) {
+      const x = quitar.pop();
+      if (!d.delete(x)) continue;
+      for (const n of Object.values(NODOS)) if (n.req.includes(x)) quitar.push(n.id);
+    }
+  } else if (estado(id, d) === 'disponible') d.add(id);
+  return d;
+}
+
+function nodosDeRama(rama) {
+  return Object.values(NODOS).filter((n) => n.rama === rama).sort((a, b) => a.nivel - b.nivel);
+}
+
+function resumen(dominados) {
+  const total = Object.keys(NODOS).length;
+  const hechos = Object.keys(NODOS).filter((id) => dominados.has(id)).length;
+  return { total, hechos };
+}
+
+return { RAMAS, NIVELES, NODOS, estado, alternar, nodosDeRama, resumen };
+})();
+// ---- utiles.mjs ----
+__mods["utiles"] = (() => {
+/* ====================================================================
+   FitGram — utilidades chicas de pantalla y formato (números con coma, grados, minutos).
+   (separado de app.mjs el 27-nov-2026)
+   ==================================================================== */
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v, d = 0) => (v == null || !isFinite(v) ? '—' : Number(v).toFixed(d).replace('.', ','));
+const mmss = (sec) => { const s = Math.max(0, Math.floor(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const deg = (v) => (v == null || !isFinite(v) ? '—' : `${Math.round(v)}°`);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const sexLabel = (s) => (s === 'F' ? 'Mujer' : 'Hombre');
+
+return { $, esc, num, mmss, deg, clamp, sexLabel };
+})();
+// ---- arbol-pantalla.mjs ----
+__mods["arbol-pantalla"] = (() => {
+/* ====================================================================
+   FitGram — pantalla del árbol de habilidades (la lógica está en arbol.mjs).
+   Se guarda aparte de las evaluaciones, en su propia clave de localStorage.
+   ==================================================================== */
+
+const Ar = __mods["arbol"];
+const { $, esc } = __mods["utiles"];
+
+const CLAVE = 'fitgram-arbol-v1';
+
+let app = { show: () => {}, abrirJuego: () => {} };
+function conectarArbol(a) { app = a; }
+
+function leer() {
+  try { return new Set(JSON.parse(localStorage.getItem(CLAVE) || '[]')); } catch { return new Set(); }
+}
+function guardar(d) {
+  try { localStorage.setItem(CLAVE, JSON.stringify([...d])); } catch { /* sin almacenamiento */ }
+}
+
+const Arbol = {
+  rama: 'empuje',
+
+  open() { app.show('arbol'); this.render(); },
+
+  render() {
+    const dom = leer();
+    const { total, hechos } = Ar.resumen(dom);
+    $('arbol-sub').textContent = `Domina un ejercicio para desbloquear el siguiente. Llevas ${hechos} de ${total}.`;
+
+    const tabs = $('arbol-ramas');
+    tabs.innerHTML = '';
+    for (const [k, r] of Object.entries(Ar.RAMAS)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pill'; b.textContent = r.nombre;
+      b.setAttribute('aria-pressed', String(k === this.rama));
+      b.style.setProperty('--rama', r.color);
+      b.addEventListener('click', () => { this.rama = k; this.render(); });
+      tabs.appendChild(b);
+    }
+
+    const lista = $('arbol-lista');
+    lista.innerHTML = '';
+    lista.style.setProperty('--rama', Ar.RAMAS[this.rama].color);
+    let nivel = 0;
+    for (const n of Ar.nodosDeRama(this.rama)) {
+      if (n.nivel !== nivel) {
+        nivel = n.nivel;
+        const h = document.createElement('div');
+        h.className = 'lbl arbol-nivel';
+        h.textContent = `Nivel ${nivel} · ${Ar.NIVELES[nivel - 1]} ${'★'.repeat(nivel)}`;
+        lista.appendChild(h);
+      }
+      const st = Ar.estado(n.id, dom);
+      const faltan = n.req.filter((r) => !dom.has(r)).map((r) => {
+        const x = Ar.NODOS[r];
+        return x.rama === n.rama ? x.nombre : `${x.nombre} (${Ar.RAMAS[x.rama].nombre.toLowerCase()})`;
+      });
+      const el = document.createElement('div');
+      el.className = `arbol-nodo ${st}${n.final ? ' final' : ''}${n.combo ? ' combo' : ''}`;
+      el.innerHTML = `
+        <div class="arbol-cab">
+          <span class="arbol-ico" aria-hidden="true">${st === 'dominado' ? '✓' : st === 'bloqueado' ? '🔒' : '○'}</span>
+          <span class="test-name">${esc(n.nombre)}</span>
+          ${n.combo ? '<span class="arbol-tag">Combo</span>' : ''}
+        </div>
+        ${st === 'bloqueado' ? `<p class="small muted">Necesitas: ${esc(faltan.join(' y '))}</p>` : ''}
+        ${n.meta ? `<p class="small">Meta: ${esc(n.meta)}</p>` : ''}`;
+      if (st !== 'bloqueado') {
+        const row = document.createElement('div');
+        row.className = 'arbol-acciones';
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn ghost sm';
+        b.textContent = st === 'dominado' ? 'Desmarcar' : 'Lo domino';
+        b.addEventListener('click', () => {
+          if (st === 'dominado') {
+            const arrastra = Ar.alternar(n.id, dom).size < dom.size - 1;
+            if (arrastra && !confirm('También se desmarcan los ejercicios que dependían de este. ¿Seguir?')) return;
+          }
+          guardar(Ar.alternar(n.id, dom)); this.render();
+        });
+        row.appendChild(b);
+        if (n.juego) {
+          const j = document.createElement('button');
+          j.type = 'button'; j.className = 'btn sm';
+          j.textContent = 'Practicar en el juego';
+          j.addEventListener('click', () => app.abrirJuego(n.juego));
+          row.appendChild(j);
+        }
+        el.appendChild(row);
+      }
+      lista.appendChild(el);
+    }
+  },
+};
+
+return { Arbol, conectarArbol };
+})();
 // ---- calidad.mjs ----
 __mods["calidad"] = (() => {
 /* ====================================================================
@@ -4347,23 +4612,6 @@ const WakeLock = {
 };
 
 return { Voice, Sound, WakeLock };
-})();
-// ---- utiles.mjs ----
-__mods["utiles"] = (() => {
-/* ====================================================================
-   FitGram — utilidades chicas de pantalla y formato (números con coma, grados, minutos).
-   (separado de app.mjs el 27-nov-2026)
-   ==================================================================== */
-
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const num = (v, d = 0) => (v == null || !isFinite(v) ? '—' : Number(v).toFixed(d).replace('.', ','));
-const mmss = (sec) => { const s = Math.max(0, Math.floor(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const deg = (v) => (v == null || !isFinite(v) ? '—' : `${Math.round(v)}°`);
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const sexLabel = (s) => (s === 'F' ? 'Mujer' : 'Hombre');
-
-return { $, esc, num, mmss, deg, clamp, sexLabel };
 })();
 // ---- modo-juego.mjs ----
 __mods["modo-juego"] = (() => {
@@ -8281,6 +8529,7 @@ const { $, esc, num, mmss, deg, clamp, sexLabel } = __mods["utiles"];
 const { Voice, Sound, WakeLock } = __mods["sonido"];
 const { esTelefono, waitFor, openCameraStream } = __mods["camara"];
 const { Game, conectarJuego } = __mods["modo-juego"];
+const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
 const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
 /**
  * Con qué reglas cuenta esta copia de la app: los umbrales, el suavizado y el
@@ -8362,7 +8611,7 @@ function normsFor(test) {
 
 /* ------------------------------------------------------------------ navegación */
 
-const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game'];
+const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game', 'arbol'];
 
 function show(name) {
   if (S.screen === 'run' && name !== 'run') Runner.teardown();
@@ -8373,7 +8622,7 @@ function show(name) {
   const inApp = name !== 'onb' && name !== 'run';
   $('tabs').hidden = !inApp;
   for (const b of $('tabs').querySelectorAll('button')) {
-    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result'].includes(name)) || (b.dataset.tab === name);
+    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result', 'arbol'].includes(name)) || (b.dataset.tab === name);
     if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   const t = S.test ? TESTS[S.test] : null;
@@ -10462,6 +10711,20 @@ function bind() {
   $('set-stand').addEventListener('change', (e) => { $('sheet').hidden = true; if (e.target.checked) enterStand(); else exitStand(); });
   $('btn-next-person').addEventListener('click', nextPerson);
   $('btn-open-game').addEventListener('click', () => Game.open());
+  // Instalar como app (la pregunta de la feria: «¿dónde la descargo?»).
+  let pedidoInstalar = null;
+  const yaInstalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedidoInstalar = e; $('btn-instalar').hidden = false; });
+  window.addEventListener('appinstalled', () => { $('btn-instalar').hidden = true; });
+  $('btn-instalar').addEventListener('click', async () => {
+    if (!pedidoInstalar) return;
+    pedidoInstalar.prompt();
+    await pedidoInstalar.userChoice.catch(() => null);
+    pedidoInstalar = null; $('btn-instalar').hidden = true;
+  });
+  if (!yaInstalada && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('instalar-ios').hidden = false;
+  $('btn-open-arbol').addEventListener('click', () => Arbol.open());
+  $('btn-arbol-back').addEventListener('click', () => show('hub'));
   $('btn-game-start').addEventListener('click', () => Game.start());
   $('btn-game-stop').addEventListener('click', () => { if (Game.state) Game.finish(); else { Game.teardown(); Game.open(); } });
   $('btn-game-back').addEventListener('click', () => show('hub'));
@@ -10563,6 +10826,7 @@ function avisarErrorSuelto(origen, e) {
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
+  conectarArbol({ show, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); } });
   conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
   Voice.init();
   bind();
