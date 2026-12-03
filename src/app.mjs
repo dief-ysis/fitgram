@@ -21,6 +21,7 @@ import { $, esc, num, mmss, deg, clamp, sexLabel } from './utiles.mjs';
 import { Voice, Sound, WakeLock } from './sonido.mjs';
 import { esTelefono, waitFor, openCameraStream } from './camara.mjs';
 import { Game, conectarJuego } from './modo-juego.mjs';
+import { Arbol, conectarArbol } from './arbol-pantalla.mjs';
 import { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } from './validacion-pantalla.mjs';
 /**
  * Con qué reglas cuenta esta copia de la app: los umbrales, el suavizado y el
@@ -102,7 +103,7 @@ function normsFor(test) {
 
 /* ------------------------------------------------------------------ navegación */
 
-const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game'];
+const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game', 'arbol'];
 
 function show(name) {
   if (S.screen === 'run' && name !== 'run') Runner.teardown();
@@ -113,7 +114,7 @@ function show(name) {
   const inApp = name !== 'onb' && name !== 'run';
   $('tabs').hidden = !inApp;
   for (const b of $('tabs').querySelectorAll('button')) {
-    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result'].includes(name)) || (b.dataset.tab === name);
+    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result', 'arbol'].includes(name)) || (b.dataset.tab === name);
     if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   const t = S.test ? TESTS[S.test] : null;
@@ -2202,6 +2203,20 @@ function bind() {
   $('set-stand').addEventListener('change', (e) => { $('sheet').hidden = true; if (e.target.checked) enterStand(); else exitStand(); });
   $('btn-next-person').addEventListener('click', nextPerson);
   $('btn-open-game').addEventListener('click', () => Game.open());
+  // Instalar como app (la pregunta de la feria: «¿dónde la descargo?»).
+  let pedidoInstalar = null;
+  const yaInstalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedidoInstalar = e; $('btn-instalar').hidden = false; });
+  window.addEventListener('appinstalled', () => { $('btn-instalar').hidden = true; });
+  $('btn-instalar').addEventListener('click', async () => {
+    if (!pedidoInstalar) return;
+    pedidoInstalar.prompt();
+    await pedidoInstalar.userChoice.catch(() => null);
+    pedidoInstalar = null; $('btn-instalar').hidden = true;
+  });
+  if (!yaInstalada && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('instalar-ios').hidden = false;
+  $('btn-open-arbol').addEventListener('click', () => Arbol.open());
+  $('btn-arbol-back').addEventListener('click', () => show('hub'));
   $('btn-game-start').addEventListener('click', () => Game.start());
   $('btn-game-stop').addEventListener('click', () => { if (Game.state) Game.finish(); else { Game.teardown(); Game.open(); } });
   $('btn-game-back').addEventListener('click', () => show('hub'));
@@ -2303,6 +2318,7 @@ function avisarErrorSuelto(origen, e) {
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
+  conectarArbol({ show, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); } });
   conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
   Voice.init();
   bind();
