@@ -106,4 +106,19 @@ function resumen(dominados) {
   return { total, hechos };
 }
 
-export { RAMAS, NIVELES, NODOS, estado, alternar, nodosDeRama, resumen };
+/**
+ * Devuelve la lista de requisitos que faltan para desbloquear un ejercicio.
+ * Cada requisito se muestra con su nombre; si es de otra rama, incluye la rama entre paréntesis.
+ * Si el ejercicio ya está dominado o disponible, devuelve un arreglo vacío.
+ */
+function faltantes(id, dominados) {
+  const st = estado(id, dominados);
+  if (st !== 'bloqueado') return [];
+  const n = NODOS[id];
+  return n.req.filter((r) => !dominados.has(r)).map((r) => {
+    const x = NODOS[r];
+    return x.rama === n.rama ? x.nombre : `${x.nombre} (${RAMAS[x.rama].nombre.toLowerCase()})`;
+  });
+}
+
+export { RAMAS, NIVELES, NODOS, estado, alternar, nodosDeRama, resumen, faltantes };

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NODOS, RAMAS, estado, alternar, nodosDeRama, resumen } from '../src/arbol.mjs';
+import { NODOS, RAMAS, estado, alternar, nodosDeRama, resumen, faltantes } from '../src/arbol.mjs';
 
 test('árbol: 45 nodos como la imagen de José, requisitos existen y son de nivel menor', () => {
   assert.equal(Object.keys(NODOS).length, 45);
@@ -39,4 +39,19 @@ test('árbol: ramas ordenadas y resumen', () => {
   assert.equal(t[0].id, 'colgarse');
   assert.equal(t.at(-1).nivel, 6);
   assert.deepEqual(resumen(new Set(['plancha'])), { total: 45, hechos: 1 });
+});
+
+test('árbol: faltantes de un combo (burpee) sin nada dominado', () => {
+  const d = new Set();
+  assert.deepEqual(faltantes('burpee', d), ['Sentadilla con salto', 'Flexión de brazos (empuje)']);
+});
+
+test('árbol: ejercicio disponible no tiene faltantes', () => {
+  const d = new Set(['plancha']);
+  assert.deepEqual(faltantes('hollow', d), []);
+});
+
+test('árbol: ejercicio dominado no tiene faltantes', () => {
+  const d = new Set(['plancha', 'hollow']);
+  assert.deepEqual(faltantes('hollow', d), []);
 });

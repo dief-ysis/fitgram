@@ -911,7 +911,22 @@ function resumen(dominados) {
   return { total, hechos };
 }
 
-return { RAMAS, NIVELES, NODOS, estado, alternar, nodosDeRama, resumen };
+/**
+ * Devuelve la lista de requisitos que faltan para desbloquear un ejercicio.
+ * Cada requisito se muestra con su nombre; si es de otra rama, incluye la rama entre paréntesis.
+ * Si el ejercicio ya está dominado o disponible, devuelve un arreglo vacío.
+ */
+function faltantes(id, dominados) {
+  const st = estado(id, dominados);
+  if (st !== 'bloqueado') return [];
+  const n = NODOS[id];
+  return n.req.filter((r) => !dominados.has(r)).map((r) => {
+    const x = NODOS[r];
+    return x.rama === n.rama ? x.nombre : `${x.nombre} (${RAMAS[x.rama].nombre.toLowerCase()})`;
+  });
+}
+
+return { RAMAS, NIVELES, NODOS, estado, alternar, nodosDeRama, resumen, faltantes };
 })();
 // ---- utiles.mjs ----
 __mods["utiles"] = (() => {
@@ -986,10 +1001,7 @@ const Arbol = {
         lista.appendChild(h);
       }
       const st = Ar.estado(n.id, dom);
-      const faltan = n.req.filter((r) => !dom.has(r)).map((r) => {
-        const x = Ar.NODOS[r];
-        return x.rama === n.rama ? x.nombre : `${x.nombre} (${Ar.RAMAS[x.rama].nombre.toLowerCase()})`;
-      });
+      const faltan = Ar.faltantes(n.id, dom);
       const el = document.createElement('div');
       el.className = `arbol-nodo ${st}${n.final ? ' final' : ''}${n.combo ? ' combo' : ''}`;
       el.innerHTML = `
@@ -1028,7 +1040,7 @@ const Arbol = {
   },
 };
 
-return { Arbol, conectarArbol };
+return { Arbol, conectarArbol, leer };
 })();
 // ---- calidad.mjs ----
 __mods["calidad"] = (() => {

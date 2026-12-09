@@ -52,10 +52,7 @@ const Arbol = {
         lista.appendChild(h);
       }
       const st = Ar.estado(n.id, dom);
-      const faltan = n.req.filter((r) => !dom.has(r)).map((r) => {
-        const x = Ar.NODOS[r];
-        return x.rama === n.rama ? x.nombre : `${x.nombre} (${Ar.RAMAS[x.rama].nombre.toLowerCase()})`;
-      });
+      const faltan = Ar.faltantes(n.id, dom);
       const el = document.createElement('div');
       el.className = `arbol-nodo ${st}${n.final ? ' final' : ''}${n.combo ? ' combo' : ''}`;
       el.innerHTML = `
@@ -94,4 +91,4 @@ const Arbol = {
   },
 };
 
-export { Arbol, conectarArbol };
+export { Arbol, conectarArbol, leer };
