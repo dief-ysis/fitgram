@@ -91,4 +91,4 @@ const Arbol = {
   },
 };
 
-export { Arbol, conectarArbol, leer };
+export { Arbol, conectarArbol, leer, guardar };

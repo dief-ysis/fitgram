@@ -121,4 +121,24 @@ function faltantes(id, dominados) {
   });
 }
 
-export { RAMAS, NIVELES, NODOS, estado, alternar, nodosDeRama, resumen, faltantes };
+/**
+ * Lee un respaldo JSON de la pantalla de validación.
+ *   formato antiguo: [mediciones...]
+ *   formato nuevo:   { mediciones: [...], arbol: [ids dominados] }
+ * Del árbol se quedan solo los ids que existen; `arbol` es null si no venía.
+ */
+function separarRespaldo(datos) {
+  if (Array.isArray(datos)) return { mediciones: datos, arbol: null };
+  if (datos && typeof datos === 'object') {
+    const arbol = Array.isArray(datos.arbol) ? [...new Set(datos.arbol.filter((id) => typeof id === 'string' && NODOS[id]))] : null;
+    return { mediciones: Array.isArray(datos.mediciones) ? datos.mediciones : [], arbol };
+  }
+  return { mediciones: [], arbol: null };
+}
+
+/** Junta lo dominado en el teléfono con lo del respaldo, sin quitar nada (como las mediciones). */
+function juntarArbol(actual, entrante) {
+  return new Set([...actual, ...entrante]);
+}
+
+export { RAMAS, NIVELES, NODOS, estado, alternar, nodosDeRama, resumen, faltantes, separarRespaldo, juntarArbol };

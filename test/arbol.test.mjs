@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NODOS, RAMAS, estado, alternar, nodosDeRama, resumen, faltantes } from '../src/arbol.mjs';
+import { NODOS, RAMAS, estado, alternar, nodosDeRama, resumen, faltantes, separarRespaldo, juntarArbol } from '../src/arbol.mjs';
 
 test('árbol: 45 nodos como la imagen de José, requisitos existen y son de nivel menor', () => {
   assert.equal(Object.keys(NODOS).length, 45);
@@ -54,4 +54,22 @@ test('árbol: ejercicio disponible no tiene faltantes', () => {
 test('árbol: ejercicio dominado no tiene faltantes', () => {
   const d = new Set(['plancha', 'hollow']);
   assert.deepEqual(faltantes('hollow', d), []);
+});
+
+test('respaldo: formato antiguo (lista) sigue funcionando, sin árbol', () => {
+  const r = separarRespaldo([{ a: 1 }]);
+  assert.deepEqual(r, { mediciones: [{ a: 1 }], arbol: null });
+});
+
+test('respaldo: formato nuevo filtra ids inventados y repetidos', () => {
+  const r = separarRespaldo({ mediciones: [], arbol: ['plancha', 'no-existe', 'plancha', 3, 'hollow'] });
+  assert.deepEqual(r.arbol, ['plancha', 'hollow']);
+});
+
+test('respaldo: basura no rompe', () => {
+  for (const x of [null, 'hola', 5, {}]) assert.deepEqual(separarRespaldo(x), { mediciones: [], arbol: null });
+});
+
+test('respaldo: juntar el árbol no quita lo que ya estaba', () => {
+  assert.deepEqual([...juntarArbol(new Set(['plancha', 'hollow']), ['plancha', 'sentadilla'])].sort(), ['hollow', 'plancha', 'sentadilla']);
 });
