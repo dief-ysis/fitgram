@@ -3154,6 +3154,53 @@ const Engine = {
 
 return { CFG, MP_VERSION, URLS, fetchBytes, fetchModel, Engine };
 })();
+// ---- racha.mjs ----
+__mods["racha"] = (() => {
+/* ====================================================================
+   FitGram — racha de días seguidos jugando (8-dic-2026).
+   Las fechas son textos 'AAAA-MM-DD' en hora local. No se usa Date con esos
+   textos, porque los interpreta en UTC y en Chile se corre un día.
+   ==================================================================== */
+
+/** Número de día absoluto (días desde una época fija) para una fecha civil. */
+function diaNumero(txt) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(txt || '');
+  if (!m) return null;
+  let a = +m[1], mes = +m[2];
+  const d = +m[3];
+  if (mes < 1 || mes > 12 || d < 1 || d > 31) return null;
+  // Algoritmo de días civiles (H. Hinnant): exacto con años bisiestos.
+  a -= mes <= 2 ? 1 : 0;
+  const era = Math.floor(a / 400);
+  const ae = a - era * 400;
+  const dda = Math.floor((153 * (mes + (mes > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const dde = ae * 365 + Math.floor(ae / 4) - Math.floor(ae / 100) + dda;
+  return era * 146097 + dde;
+}
+
+/**
+ * Días seguidos jugados que terminan hoy o ayer (si fue ayer, la racha sigue viva).
+ * @param {string[]} fechas días jugados, con repetidos o desordenados
+ * @param {string} hoy
+ */
+function racha(fechas, hoy) {
+  const h = diaNumero(hoy);
+  if (h == null) return 0;
+  const dias = new Set((fechas || []).map(diaNumero).filter((n) => n != null && n <= h));
+  let d = dias.has(h) ? h : h - 1;
+  let n = 0;
+  while (dias.has(d)) { n++; d--; }
+  return n;
+}
+
+/** 'AAAA-MM-DD' de una fecha en hora local. */
+function fechaLocal(fecha = new Date()) {
+  const p = (x) => String(x).padStart(2, '0');
+  return `${fecha.getFullYear()}-${p(fecha.getMonth() + 1)}-${p(fecha.getDate())}`;
+}
+
+return { racha, diaNumero, fechaLocal };
+})();
 // ---- skeleton.mjs ----
 __mods["skeleton"] = (() => {
 // FitGram v0 — src/skeleton.mjs
@@ -4659,6 +4706,20 @@ const { Engine } = __mods["motor"];
 const { WakeLock } = __mods["sonido"];
 const { $, esc, num, clamp } = __mods["utiles"];
 const { waitFor, openCameraStream } = __mods["camara"];
+const { racha, fechaLocal } = __mods["racha"];
+
+/* Días jugados, para la racha (el juego del día a día, idea de José). Solo fechas. */
+const CLAVE_DIAS = 'fitgram-juego-dias-v1';
+function anotarDia() {
+  let dias = [];
+  try { dias = JSON.parse(localStorage.getItem(CLAVE_DIAS) || '[]'); } catch { /* vacío */ }
+  if (!Array.isArray(dias)) dias = [];
+  const hoy = fechaLocal();
+  if (!dias.includes(hoy)) dias.push(hoy);
+  dias = dias.slice(-90);
+  try { localStorage.setItem(CLAVE_DIAS, JSON.stringify(dias)); } catch { /* sin almacenamiento */ }
+  return racha(dias, hoy);
+}
 
 /** Lo que el juego necesita de app.mjs (que importa este módulo, no al revés): se conecta al arrancar. */
 let app = { show: () => {}, modeloEfectivo: () => 'lite' };
@@ -4889,6 +4950,7 @@ const Game = {
     WakeLock.off();
     $('game-stage').hidden = true;
     document.body.classList.remove('jugando');
+    const dias = r.total > 0 ? anotarDia() : 0;
     const box = $('game-result');
     box.hidden = false;
     box.innerHTML = `<div class="lbl">Fin de la partida · ${esc(Gm.EJERCICIOS[this.ejercicio].nombre)} · ${esc(Gm.FOCUS_LABEL[this.focus])}</div>
@@ -4897,7 +4959,8 @@ const Game = {
         <div class="result-cat">${r.control == null ? '' : `${num(r.control, 0)} %`}</div>
       </div>
       <div class="small">${r.control == null ? '' : `Estuviste dentro del corredor el ${num(r.control, 0)} % del tiempo. `}Duró ${num(r.segundos, 0)} s.</div>
-      <div class="small muted">Esto es un juego: no es una medición ni entrega nivel, y no se guarda en tu perfil.</div>
+      ${dias >= 2 ? `<div class="small"><strong>🔥 ${dias} días seguidos jugando.</strong> Vuelve mañana para no cortar la racha.</div>` : dias === 1 ? '<div class="small">Primer día de tu racha. Vuelve mañana para sumar.</div>' : ''}
+      <div class="small muted">Esto es un juego: no es una medición ni entrega nivel. Solo se anota el día, para la racha.</div>
       <div class="btn-row">
         <button class="btn" id="btn-game-again" type="button">Otra vez</button>
         <button class="btn ghost" id="btn-game-change" type="button">Cambiar ejercicio u objetivo</button>

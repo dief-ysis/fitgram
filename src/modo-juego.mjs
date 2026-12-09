@@ -10,6 +10,20 @@ import { Engine } from './motor.mjs';
 import { WakeLock } from './sonido.mjs';
 import { $, esc, num, clamp } from './utiles.mjs';
 import { waitFor, openCameraStream } from './camara.mjs';
+import { racha, fechaLocal } from './racha.mjs';
+
+/* Días jugados, para la racha (el juego del día a día, idea de José). Solo fechas. */
+const CLAVE_DIAS = 'fitgram-juego-dias-v1';
+function anotarDia() {
+  let dias = [];
+  try { dias = JSON.parse(localStorage.getItem(CLAVE_DIAS) || '[]'); } catch { /* vacío */ }
+  if (!Array.isArray(dias)) dias = [];
+  const hoy = fechaLocal();
+  if (!dias.includes(hoy)) dias.push(hoy);
+  dias = dias.slice(-90);
+  try { localStorage.setItem(CLAVE_DIAS, JSON.stringify(dias)); } catch { /* sin almacenamiento */ }
+  return racha(dias, hoy);
+}
 
 /** Lo que el juego necesita de app.mjs (que importa este módulo, no al revés): se conecta al arrancar. */
 let app = { show: () => {}, modeloEfectivo: () => 'lite' };
@@ -240,6 +254,7 @@ const Game = {
     WakeLock.off();
     $('game-stage').hidden = true;
     document.body.classList.remove('jugando');
+    const dias = r.total > 0 ? anotarDia() : 0;
     const box = $('game-result');
     box.hidden = false;
     box.innerHTML = `<div class="lbl">Fin de la partida · ${esc(Gm.EJERCICIOS[this.ejercicio].nombre)} · ${esc(Gm.FOCUS_LABEL[this.focus])}</div>
@@ -248,7 +263,8 @@ const Game = {
         <div class="result-cat">${r.control == null ? '' : `${num(r.control, 0)} %`}</div>
       </div>
       <div class="small">${r.control == null ? '' : `Estuviste dentro del corredor el ${num(r.control, 0)} % del tiempo. `}Duró ${num(r.segundos, 0)} s.</div>
-      <div class="small muted">Esto es un juego: no es una medición ni entrega nivel, y no se guarda en tu perfil.</div>
+      ${dias >= 2 ? `<div class="small"><strong>🔥 ${dias} días seguidos jugando.</strong> Vuelve mañana para no cortar la racha.</div>` : dias === 1 ? '<div class="small">Primer día de tu racha. Vuelve mañana para sumar.</div>' : ''}
+      <div class="small muted">Esto es un juego: no es una medición ni entrega nivel. Solo se anota el día, para la racha.</div>
       <div class="btn-row">
         <button class="btn" id="btn-game-again" type="button">Otra vez</button>
         <button class="btn ghost" id="btn-game-change" type="button">Cambiar ejercicio u objetivo</button>
