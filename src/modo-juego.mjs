@@ -14,10 +14,13 @@ import { racha, fechaLocal } from './racha.mjs';
 
 /* Días jugados, para la racha (el juego del día a día, idea de José). Solo fechas. */
 const CLAVE_DIAS = 'fitgram-juego-dias-v1';
-function anotarDia() {
+function diasJugados() {
   let dias = [];
   try { dias = JSON.parse(localStorage.getItem(CLAVE_DIAS) || '[]'); } catch { /* vacío */ }
-  if (!Array.isArray(dias)) dias = [];
+  return Array.isArray(dias) ? dias.filter((d) => typeof d === 'string') : [];
+}
+function anotarDia() {
+  let dias = diasJugados();
   const hoy = fechaLocal();
   if (!dias.includes(hoy)) dias.push(hoy);
   dias = dias.slice(-90);
@@ -324,4 +327,4 @@ function mediana(xs) {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
-export { Game, conectarJuego };
+export { Game, conectarJuego, diasJugados };

@@ -41,4 +41,33 @@ function fechaLocal(fecha = new Date()) {
   return `${fecha.getFullYear()}-${p(fecha.getMonth() + 1)}-${p(fecha.getDate())}`;
 }
 
-export { racha, diaNumero, fechaLocal };
+/**
+ * Lo que muestra la tarjeta «Juego de hoy».
+ * @returns {{racha:number, jugoHoy:boolean, titulo:string, detalle:string}}
+ */
+function estadoDelDia(fechas, hoy) {
+  const n = racha(fechas, hoy);
+  const jugoHoy = (fechas || []).includes(hoy);
+  if (jugoHoy) {
+    return { racha: n, jugoHoy, titulo: n >= 2 ? `🔥 ${n} días seguidos` : 'Jugaste hoy ✓',
+      detalle: 'Listo por hoy. Puedes jugar otra vez si quieres.' };
+  }
+  if (n > 0) {
+    return { racha: n, jugoHoy, titulo: `🔥 Racha de ${n} ${n === 1 ? 'día' : 'días'}`,
+      detalle: 'Juega hoy para no cortarla.' };
+  }
+  return { racha: 0, jugoHoy, titulo: 'Juego de hoy', detalle: 'Unos minutos con sentadillas, flexiones o press. Empieza tu racha.' };
+}
+
+/**
+ * Cuándo toca la evaluación con tablas (periódica, no diaria). Recibe lo que da Hist.dueInfo.
+ * @returns {{toca:boolean, texto:string}}
+ */
+function avisoEvaluacion(info) {
+  if (!info || info.sinceDays == null) return { toca: true, texto: 'Todavía no te evalúas. Son 3 pruebas, unos 10 minutos.' };
+  if (info.due) return { toca: true, texto: `Te toca evaluarte: tu última evaluación fue hace ${info.sinceDays} días.` };
+  const d = info.daysLeft;
+  return { toca: false, texto: `Próxima evaluación en ${d} ${d === 1 ? 'día' : 'días'}. Mientras, entrena con el juego.` };
+}
+
+export { racha, diaNumero, fechaLocal, estadoDelDia, avisoEvaluacion };

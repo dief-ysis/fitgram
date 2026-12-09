@@ -310,6 +310,14 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 .game-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .game-hud { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-family: var(--font-cd); font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #f2f2f3; text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; }
 .game-cue { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-family: var(--font-cd); font-size: 20px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #f2f2f3; text-shadow: 0 1px 4px rgba(0,0,0,.9); pointer-events: none; }
+/* inicio: juego de hoy y evaluación periódica */
+.game-card.hoy-card { border: 2px solid var(--accent); padding: 18px 16px; }
+.hoy-card .test-name { font-size: 22px; }
+.hoy-ir { margin-left: auto; font-family: var(--font-cd); font-weight: 700; font-size: 18px; color: var(--accent-ink); white-space: nowrap; }
+.eval-cab { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.eval-cab .lbl { margin: 0; font-size: 15px; }
+.eval-aviso { margin: 0; }
+.eval-aviso.toca { color: var(--warn); font-weight: 600; }
 /* árbol de habilidades */
 #arbol-ramas .pill { font-size: 17px; padding: 0 4px; }
 #arbol-ramas .pill[aria-pressed="true"] { background: var(--rama); border-color: var(--rama); color: #fff; }
@@ -413,28 +421,35 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   <!-- 2. Evaluación -->
   <section class="screen" id="scr-hub" hidden>
     <div>
-      <h1 class="screen-title" id="hub-title">Tu evaluación</h1>
-      <p class="screen-sub" id="hub-sub"></p>
+      <h1 class="screen-title">Hoy</h1>
+      <p class="screen-sub" id="hub-hoy-sub"></p>
+    </div>
+    <!-- Idea de José (post feria): el juego es el día a día; la evaluación, periódica. -->
+    <button class="game-card hoy-card" id="btn-open-game" type="button">
+      <span class="test-n" aria-hidden="true">★</span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name" id="hoy-titulo">Juego de hoy</span>
+        <span class="test-q" id="hoy-detalle"></span>
+      </span>
+      <span class="hoy-ir" aria-hidden="true">Jugar ›</span>
+    </button>
+    <button class="game-card" id="btn-open-arbol" type="button">
+      <span class="test-n" aria-hidden="true">⌥</span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name">Árbol de habilidades</span>
+        <span class="test-q" id="hoy-arbol">Ejercicios que se desbloquean al dominar los anteriores.</span>
+      </span>
+    </button>
+    <div class="eval-cab">
+      <h2 class="lbl" id="hub-title">Tu evaluación</h2>
+      <p class="small eval-aviso" id="hub-eval"></p>
+      <p class="small muted" id="hub-sub" style="margin:0"></p>
     </div>
     <div class="test-list" id="test-list"></div>
     <button class="btn" id="btn-hub" type="button"></button>
     <div class="lbl" style="margin-top:6px">Con barra · opcionales</div>
     <p class="small muted" style="margin:-6px 0 0">Necesitas una barra fija o barras paralelas. No entran en el índice FitGram.</p>
     <div class="test-list" id="test-list-barra"></div>
-    <button class="game-card" id="btn-open-game" type="button">
-      <span class="test-n" aria-hidden="true">★</span>
-      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
-        <span class="test-name">Juego · press, sentadilla o flexión</span>
-        <span class="test-q">Para entretenerse. No es parte de la evaluación.</span>
-      </span>
-    </button>
-    <button class="game-card" id="btn-open-arbol" type="button">
-      <span class="test-n" aria-hidden="true">⌥</span>
-      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
-        <span class="test-name">Árbol de habilidades</span>
-        <span class="test-q">Ejercicios que se desbloquean al dominar los anteriores.</span>
-      </span>
-    </button>
     <button class="btn ghost" id="btn-instalar" type="button" hidden>Instalar FitGram en este teléfono</button>
     <p class="small muted" id="instalar-ios" style="margin:0" hidden>Para instalarla en iPhone: botón Compartir → «Agregar a pantalla de inicio».</p>
     <p class="small muted" style="margin:0">Resultados referenciales. No reemplazan una evaluación profesional.</p>
@@ -3214,7 +3229,36 @@ function fechaLocal(fecha = new Date()) {
   return `${fecha.getFullYear()}-${p(fecha.getMonth() + 1)}-${p(fecha.getDate())}`;
 }
 
-return { racha, diaNumero, fechaLocal };
+/**
+ * Lo que muestra la tarjeta «Juego de hoy».
+ * @returns {{racha:number, jugoHoy:boolean, titulo:string, detalle:string}}
+ */
+function estadoDelDia(fechas, hoy) {
+  const n = racha(fechas, hoy);
+  const jugoHoy = (fechas || []).includes(hoy);
+  if (jugoHoy) {
+    return { racha: n, jugoHoy, titulo: n >= 2 ? `🔥 ${n} días seguidos` : 'Jugaste hoy ✓',
+      detalle: 'Listo por hoy. Puedes jugar otra vez si quieres.' };
+  }
+  if (n > 0) {
+    return { racha: n, jugoHoy, titulo: `🔥 Racha de ${n} ${n === 1 ? 'día' : 'días'}`,
+      detalle: 'Juega hoy para no cortarla.' };
+  }
+  return { racha: 0, jugoHoy, titulo: 'Juego de hoy', detalle: 'Unos minutos con sentadillas, flexiones o press. Empieza tu racha.' };
+}
+
+/**
+ * Cuándo toca la evaluación con tablas (periódica, no diaria). Recibe lo que da Hist.dueInfo.
+ * @returns {{toca:boolean, texto:string}}
+ */
+function avisoEvaluacion(info) {
+  if (!info || info.sinceDays == null) return { toca: true, texto: 'Todavía no te evalúas. Son 3 pruebas, unos 10 minutos.' };
+  if (info.due) return { toca: true, texto: `Te toca evaluarte: tu última evaluación fue hace ${info.sinceDays} días.` };
+  const d = info.daysLeft;
+  return { toca: false, texto: `Próxima evaluación en ${d} ${d === 1 ? 'día' : 'días'}. Mientras, entrena con el juego.` };
+}
+
+return { racha, diaNumero, fechaLocal, estadoDelDia, avisoEvaluacion };
 })();
 // ---- skeleton.mjs ----
 __mods["skeleton"] = (() => {
@@ -4725,10 +4769,13 @@ const { racha, fechaLocal } = __mods["racha"];
 
 /* Días jugados, para la racha (el juego del día a día, idea de José). Solo fechas. */
 const CLAVE_DIAS = 'fitgram-juego-dias-v1';
-function anotarDia() {
+function diasJugados() {
   let dias = [];
   try { dias = JSON.parse(localStorage.getItem(CLAVE_DIAS) || '[]'); } catch { /* vacío */ }
-  if (!Array.isArray(dias)) dias = [];
+  return Array.isArray(dias) ? dias.filter((d) => typeof d === 'string') : [];
+}
+function anotarDia() {
+  let dias = diasJugados();
   const hoy = fechaLocal();
   if (!dias.includes(hoy)) dias.push(hoy);
   dias = dias.slice(-90);
@@ -5035,7 +5082,7 @@ function mediana(xs) {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
-return { Game, conectarJuego };
+return { Game, conectarJuego, diasJugados };
 })();
 // ---- norms.mjs ----
 __mods["norms"] = (() => {
@@ -8743,7 +8790,9 @@ const { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT } = __mods["pruebas"];
 const { $, esc, num, mmss, deg, clamp, sexLabel } = __mods["utiles"];
 const { Voice, Sound, WakeLock } = __mods["sonido"];
 const { esTelefono, waitFor, openCameraStream } = __mods["camara"];
-const { Game, conectarJuego } = __mods["modo-juego"];
+const { Game, conectarJuego, diasJugados } = __mods["modo-juego"];
+const { estadoDelDia, avisoEvaluacion, fechaLocal } = __mods["racha"];
+const Ar = __mods["arbol"];
 const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
 const ArP = __mods["arbol-pantalla"];
 const Nube = __mods["nube"];
@@ -8936,7 +8985,19 @@ function renderHub() {
   barra.innerHTML = '';
   for (const id of BARRA) barra.appendChild(tarjetaPrueba(id, null));
   const done = ORDER.filter((t) => S.results[t]).length;
-  $('hub-title').textContent = done === 3 ? 'Evaluación completa' : 'Tu evaluación';
+  $('hub-title').textContent = done === 3 ? 'Tu evaluación · completa' : 'Tu evaluación';
+  // Arriba, lo diario: el juego y la racha. Abajo, la evaluación con tablas, que es periódica.
+  const dia = estadoDelDia(diasJugados(), fechaLocal());
+  $('hoy-titulo').textContent = dia.titulo;
+  $('hoy-detalle').textContent = dia.detalle;
+  const arb = Ar.resumen(ArP.leer());
+  $('hoy-arbol').textContent = arb.hechos ? `Llevas ${arb.hechos} de ${arb.total} ejercicios dominados.` : 'Ejercicios que se desbloquean al dominar los anteriores.';
+  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
+  $('hub-eval').textContent = aviso.texto;
+  $('hub-eval').classList.toggle('toca', aviso.toca && done > 0);
+  $('hub-hoy-sub').textContent = S.settings.mostrarJuego
+    ? (dia.jugoHoy ? 'Ya entrenaste hoy.' : 'Entrena unos minutos con el juego. La evaluación es cada cierto tiempo.')
+    : 'Tu evaluación de condición física.';
   const sinTabla = S.profile.age != null && !coversAge(S.profile.age);
   $('hub-sub').textContent = `${profileTag()}. ${sinTabla ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años: verás el conteo, no la categoría.` : hasDemoData() ? 'Estás viendo datos de demostración.' : done === 3 ? 'Puedes repetir cualquier prueba cuando quieras.' : '3 pruebas. Descansa lo que necesites entre una y otra.'}`;
   // El juego es un prototipo: se puede ocultar desde Ajustes (por ejemplo, para el pitch) sin publicar otra versión.

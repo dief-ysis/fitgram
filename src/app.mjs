@@ -20,7 +20,9 @@ import { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT } from './pruebas.mjs';
 import { $, esc, num, mmss, deg, clamp, sexLabel } from './utiles.mjs';
 import { Voice, Sound, WakeLock } from './sonido.mjs';
 import { esTelefono, waitFor, openCameraStream } from './camara.mjs';
-import { Game, conectarJuego } from './modo-juego.mjs';
+import { Game, conectarJuego, diasJugados } from './modo-juego.mjs';
+import { estadoDelDia, avisoEvaluacion, fechaLocal } from './racha.mjs';
+import * as Ar from './arbol.mjs';
 import { Arbol, conectarArbol } from './arbol-pantalla.mjs';
 import * as ArP from './arbol-pantalla.mjs';
 import * as Nube from './nube.mjs';
@@ -213,7 +215,19 @@ function renderHub() {
   barra.innerHTML = '';
   for (const id of BARRA) barra.appendChild(tarjetaPrueba(id, null));
   const done = ORDER.filter((t) => S.results[t]).length;
-  $('hub-title').textContent = done === 3 ? 'Evaluación completa' : 'Tu evaluación';
+  $('hub-title').textContent = done === 3 ? 'Tu evaluación · completa' : 'Tu evaluación';
+  // Arriba, lo diario: el juego y la racha. Abajo, la evaluación con tablas, que es periódica.
+  const dia = estadoDelDia(diasJugados(), fechaLocal());
+  $('hoy-titulo').textContent = dia.titulo;
+  $('hoy-detalle').textContent = dia.detalle;
+  const arb = Ar.resumen(ArP.leer());
+  $('hoy-arbol').textContent = arb.hechos ? `Llevas ${arb.hechos} de ${arb.total} ejercicios dominados.` : 'Ejercicios que se desbloquean al dominar los anteriores.';
+  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
+  $('hub-eval').textContent = aviso.texto;
+  $('hub-eval').classList.toggle('toca', aviso.toca && done > 0);
+  $('hub-hoy-sub').textContent = S.settings.mostrarJuego
+    ? (dia.jugoHoy ? 'Ya entrenaste hoy.' : 'Entrena unos minutos con el juego. La evaluación es cada cierto tiempo.')
+    : 'Tu evaluación de condición física.';
   const sinTabla = S.profile.age != null && !coversAge(S.profile.age);
   $('hub-sub').textContent = `${profileTag()}. ${sinTabla ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años: verás el conteo, no la categoría.` : hasDemoData() ? 'Estás viendo datos de demostración.' : done === 3 ? 'Puedes repetir cualquier prueba cuando quieras.' : '3 pruebas. Descansa lo que necesites entre una y otra.'}`;
   // El juego es un prototipo: se puede ocultar desde Ajustes (por ejemplo, para el pitch) sin publicar otra versión.
