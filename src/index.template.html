@@ -765,6 +765,21 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
       <button class="btn quiet sm" id="btn-offline" type="button">Preparar para usar sin conexión</button>
       <div class="small muted">Guarda el detector y los dos modelos (unos 29 MB) en este teléfono. Después la app abre y mide en modo avión, sin pedirle nada a ningún servidor.</div>
     </div>
+    <div class="field" id="cuenta-box">
+      <div class="lbl">Cuenta (prueba)</div>
+      <div class="small muted">Opcional. Guarda tus resultados y tu árbol en el servidor de FitGram para verlos en otro teléfono. Solo pide un apodo y una clave: ni correo ni nombre.</div>
+      <label class="lbl" for="cuenta-servidor" style="color:var(--ink)">Servidor</label>
+      <input class="inp" id="cuenta-servidor" type="url" autocomplete="off" placeholder="https://…" spellcheck="false">
+      <div id="cuenta-form">
+        <label class="lbl" for="cuenta-apodo" style="color:var(--ink)">Apodo</label>
+        <input class="inp" id="cuenta-apodo" type="text" autocomplete="username" maxlength="24" spellcheck="false">
+        <label class="lbl" for="cuenta-clave" style="color:var(--ink)">Clave (8 caracteres o más)</label>
+        <input class="inp" id="cuenta-clave" type="password" autocomplete="current-password" maxlength="72">
+        <div class="btn-row"><button class="btn sm" id="btn-cuenta-entrar" type="button">Entrar</button><button class="btn ghost sm" id="btn-cuenta-crear" type="button">Crear cuenta</button></div>
+      </div>
+      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button></div>
+      <div class="small" id="cuenta-estado" role="status"></div>
+    </div>
     <div class="field">
       <div class="lbl">Ensayo antes de presentar</div>
       <div class="small muted">Revisa en un toque si este equipo está listo: cámara, detector, velocidad, sensores, voz, sin conexión y batería. Pide la cámara unos segundos.</div>

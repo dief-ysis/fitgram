@@ -765,6 +765,21 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
       <button class="btn quiet sm" id="btn-offline" type="button">Preparar para usar sin conexión</button>
       <div class="small muted">Guarda el detector y los dos modelos (unos 29 MB) en este teléfono. Después la app abre y mide en modo avión, sin pedirle nada a ningún servidor.</div>
     </div>
+    <div class="field" id="cuenta-box">
+      <div class="lbl">Cuenta (prueba)</div>
+      <div class="small muted">Opcional. Guarda tus resultados y tu árbol en el servidor de FitGram para verlos en otro teléfono. Solo pide un apodo y una clave: ni correo ni nombre.</div>
+      <label class="lbl" for="cuenta-servidor" style="color:var(--ink)">Servidor</label>
+      <input class="inp" id="cuenta-servidor" type="url" autocomplete="off" placeholder="https://…" spellcheck="false">
+      <div id="cuenta-form">
+        <label class="lbl" for="cuenta-apodo" style="color:var(--ink)">Apodo</label>
+        <input class="inp" id="cuenta-apodo" type="text" autocomplete="username" maxlength="24" spellcheck="false">
+        <label class="lbl" for="cuenta-clave" style="color:var(--ink)">Clave (8 caracteres o más)</label>
+        <input class="inp" id="cuenta-clave" type="password" autocomplete="current-password" maxlength="72">
+        <div class="btn-row"><button class="btn sm" id="btn-cuenta-entrar" type="button">Entrar</button><button class="btn ghost sm" id="btn-cuenta-crear" type="button">Crear cuenta</button></div>
+      </div>
+      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button></div>
+      <div class="small" id="cuenta-estado" role="status"></div>
+    </div>
     <div class="field">
       <div class="lbl">Ensayo antes de presentar</div>
       <div class="small muted">Revisa en un toque si este equipo está listo: cámara, detector, velocidad, sensores, voz, sin conexión y batería. Pide la cámara unos segundos.</div>
@@ -5490,6 +5505,96 @@ function fitnessProfile({ pushup = null, squat = null, plank = null } = {}) {
 
 return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
 })();
+// ---- nube.mjs ----
+__mods["nube"] = (() => {
+/* ====================================================================
+   FitGram — cuenta y sincronización con el backend en Go (8-dic-2026).
+
+   La app sigue funcionando sin cuenta y sin internet: esto es opcional. El
+   servidor guarda un documento por persona { profile, history, arbol } con un
+   número de versión; si otro dispositivo guardó antes, responde 409 y aquí se
+   combinan los dos sin perder nada.
+
+   Lógica pura y un cliente que recibe `fetch` por parámetro, para probarlo
+   sin red: `node --test test/nube.test.mjs`.
+   ==================================================================== */
+
+const Hist = __mods["history"];
+
+/** Junta dos historiales: une las series de cada prueba sin repetir resultados de la misma fecha. */
+function juntarHistorial(a, b, order) {
+  const h = Hist.emptyHistory(order);
+  for (const t of order) {
+    const porFecha = new Map();
+    for (const r of [...((a && a[t]) || []), ...((b && b[t]) || [])]) {
+      if (r && r.date && !porFecha.has(r.date)) porFecha.set(r.date, r);
+    }
+    h[t] = [...porFecha.values()];
+  }
+  return Hist.trim(h, order);
+}
+
+/**
+ * Combina lo del teléfono con lo del servidor. Nada se pierde: historial y
+ * árbol se unen; del perfil manda el del teléfono si tiene datos.
+ */
+function combinar(local, remoto, order) {
+  const r = remoto && typeof remoto === 'object' ? remoto : {};
+  const lp = local.profile || {}, rp = r.profile || {};
+  const profile = lp.age && lp.sex ? lp : (rp.age && rp.sex ? rp : lp);
+  const arbol = [...new Set([...(local.arbol || []), ...(Array.isArray(r.arbol) ? r.arbol : [])])];
+  return { profile, history: juntarHistorial(local.history, r.history, order), arbol };
+}
+
+/** Cliente HTTP mínimo. `base` es la URL del servidor, sin la barra final. */
+function crearCliente(base, fetchFn = (...a) => fetch(...a)) {
+  const url = String(base || '').replace(/\/+$/, '');
+  async function pedir(metodo, ruta, token, cuerpo) {
+    const headers = {};
+    if (cuerpo !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let res;
+    try {
+      res = await fetchFn(url + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+    } catch {
+      return { ok: false, status: 0, data: { error: 'No se pudo conectar con el servidor.' } };
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* sin cuerpo */ }
+    return { ok: res.ok, status: res.status, data: data || {} };
+  }
+  return {
+    registro: (apodo, clave) => pedir('POST', '/api/registro', null, { apodo, clave }),
+    sesion: (apodo, clave) => pedir('POST', '/api/sesion', null, { apodo, clave }),
+    salir: (token) => pedir('DELETE', '/api/sesion', token),
+    leer: (token) => pedir('GET', '/api/avance', token),
+    guardar: (token, version, datos) => pedir('PUT', '/api/avance', token, { version, datos }),
+  };
+}
+
+/**
+ * Baja lo del servidor, lo combina con lo local y sube el resultado.
+ * Si otro dispositivo guardó entremedio (409), combina otra vez con lo último y reintenta una vez.
+ * @returns {Promise<{ok:boolean, datos?:object, version?:number, error?:string, status?:number}>}
+ */
+async function sincronizar(cliente, token, local, order) {
+  const r = await cliente.leer(token);
+  if (!r.ok) return { ok: false, status: r.status, error: r.data.error || 'No se pudo leer tu avance.' };
+  let version = Number(r.data.version) || 0;
+  let datos = combinar(local, r.data.datos, order);
+  for (let intento = 0; intento < 2; intento++) {
+    const g = await cliente.guardar(token, version, datos);
+    if (g.ok) return { ok: true, datos, version: Number(g.data.version) };
+    if (g.status !== 409) return { ok: false, status: g.status, error: g.data.error || 'No se pudo guardar tu avance.' };
+    const actual = g.data.actual || {};
+    version = Number(actual.version) || 0;
+    datos = combinar(datos, actual.datos, order);
+  }
+  return { ok: false, status: 409, error: 'Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.' };
+}
+
+return { combinar, juntarHistorial, crearCliente, sincronizar };
+})();
 // ---- orientation.mjs ----
 __mods["orientation"] = (() => {
 // FitGram, orientación (traído de fitgram-v1 de José, 2026-11-13): inclinación del teléfono -> dirección de la gravedad en
@@ -8640,6 +8745,8 @@ const { Voice, Sound, WakeLock } = __mods["sonido"];
 const { esTelefono, waitFor, openCameraStream } = __mods["camara"];
 const { Game, conectarJuego } = __mods["modo-juego"];
 const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
+const ArP = __mods["arbol-pantalla"];
+const Nube = __mods["nube"];
 const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
 /**
  * Con qué reglas cuenta esta copia de la app: los umbrales, el suavizado y el
@@ -10933,6 +11040,78 @@ function avisarErrorSuelto(origen, e) {
     : msg;
 }
 
+/* ------------------------------------------------------------------ cuenta (backend en Go, opcional) */
+
+const CLAVE_CUENTA = 'fitgram-cuenta-v1';
+function leerCuenta() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_CUENTA) || 'null') || {}; } catch { return {}; }
+}
+function guardarCuenta(c) {
+  try { localStorage.setItem(CLAVE_CUENTA, JSON.stringify(c)); } catch { /* sin almacenamiento */ }
+}
+
+function renderCuenta(msg, mal) {
+  const c = leerCuenta();
+  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || '';
+  const dentro = !!c.token;
+  $('cuenta-form').hidden = dentro;
+  $('cuenta-activa').hidden = !dentro;
+  const e = $('cuenta-estado');
+  e.classList.toggle('warn', !!mal);
+  e.textContent = msg || (dentro ? `Sesión iniciada como ${c.apodo}.${c.sincronizado ? ` Última sincronización: ${new Date(c.sincronizado).toLocaleString('es-CL')}` : ''}` : '');
+}
+
+async function sincronizarCuenta() {
+  const c = leerCuenta();
+  if (!c.token || !c.servidor) return;
+  if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
+  renderCuenta('Sincronizando…');
+  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()] };
+  const r = await Nube.sincronizar(Nube.crearCliente(c.servidor), c.token, local, TODAS);
+  if (!r.ok) {
+    if (r.status === 401) { delete c.token; guardarCuenta(c); }
+    renderCuenta(r.error, true);
+    return;
+  }
+  S.profile = r.datos.profile;
+  S.history = r.datos.history;
+  S.results = Hist.latestMap(S.history, TODAS);
+  ArP.guardar(new Set(r.datos.arbol));
+  saveStore();
+  guardarCuenta({ ...c, sincronizado: Date.now() });
+  renderCuenta();
+  if (S.screen === 'hub') renderHub();
+  if (S.screen === 'profile') renderProfile();
+}
+
+async function entrarCuenta(crear) {
+  const servidor = $('cuenta-servidor').value.trim();
+  const apodo = $('cuenta-apodo').value.trim();
+  const clave = $('cuenta-clave').value;
+  if (!/^https?:\/\//.test(servidor)) { renderCuenta('Escribe la dirección del servidor (https://…).', true); return; }
+  renderCuenta(crear ? 'Creando la cuenta…' : 'Entrando…');
+  const cli = Nube.crearCliente(servidor);
+  const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
+  if (!r.ok) { renderCuenta(r.data.error || 'No se pudo.', true); return; }
+  $('cuenta-clave').value = '';
+  guardarCuenta({ servidor, apodo, token: r.data.token });
+  await sincronizarCuenta();
+}
+
+function bindCuenta() {
+  $('cuenta-servidor').addEventListener('change', () => guardarCuenta({ ...leerCuenta(), servidor: $('cuenta-servidor').value.trim() }));
+  $('btn-cuenta-entrar').addEventListener('click', () => entrarCuenta(false));
+  $('btn-cuenta-crear').addEventListener('click', () => entrarCuenta(true));
+  $('btn-cuenta-sync').addEventListener('click', () => sincronizarCuenta());
+  $('btn-cuenta-salir').addEventListener('click', async () => {
+    const c = leerCuenta();
+    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
+    guardarCuenta({ servidor: c.servidor });
+    renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
+  });
+  renderCuenta();
+}
+
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
@@ -10940,6 +11119,7 @@ function boot() {
   conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
   Voice.init();
   bind();
+  bindCuenta();
   $('btn-error-close').addEventListener('click', () => { $('error-bar').hidden = true; erroresSueltos = 0; });
   window.addEventListener('error', (e) => avisarErrorSuelto('error', e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => avisarErrorSuelto('rejection', e.reason));

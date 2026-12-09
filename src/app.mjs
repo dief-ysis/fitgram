@@ -22,6 +22,8 @@ import { Voice, Sound, WakeLock } from './sonido.mjs';
 import { esTelefono, waitFor, openCameraStream } from './camara.mjs';
 import { Game, conectarJuego } from './modo-juego.mjs';
 import { Arbol, conectarArbol } from './arbol-pantalla.mjs';
+import * as ArP from './arbol-pantalla.mjs';
+import * as Nube from './nube.mjs';
 import { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } from './validacion-pantalla.mjs';
 /**
  * Con qué reglas cuenta esta copia de la app: los umbrales, el suavizado y el
@@ -2315,6 +2317,78 @@ function avisarErrorSuelto(origen, e) {
     : msg;
 }
 
+/* ------------------------------------------------------------------ cuenta (backend en Go, opcional) */
+
+const CLAVE_CUENTA = 'fitgram-cuenta-v1';
+function leerCuenta() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_CUENTA) || 'null') || {}; } catch { return {}; }
+}
+function guardarCuenta(c) {
+  try { localStorage.setItem(CLAVE_CUENTA, JSON.stringify(c)); } catch { /* sin almacenamiento */ }
+}
+
+function renderCuenta(msg, mal) {
+  const c = leerCuenta();
+  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || '';
+  const dentro = !!c.token;
+  $('cuenta-form').hidden = dentro;
+  $('cuenta-activa').hidden = !dentro;
+  const e = $('cuenta-estado');
+  e.classList.toggle('warn', !!mal);
+  e.textContent = msg || (dentro ? `Sesión iniciada como ${c.apodo}.${c.sincronizado ? ` Última sincronización: ${new Date(c.sincronizado).toLocaleString('es-CL')}` : ''}` : '');
+}
+
+async function sincronizarCuenta() {
+  const c = leerCuenta();
+  if (!c.token || !c.servidor) return;
+  if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
+  renderCuenta('Sincronizando…');
+  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()] };
+  const r = await Nube.sincronizar(Nube.crearCliente(c.servidor), c.token, local, TODAS);
+  if (!r.ok) {
+    if (r.status === 401) { delete c.token; guardarCuenta(c); }
+    renderCuenta(r.error, true);
+    return;
+  }
+  S.profile = r.datos.profile;
+  S.history = r.datos.history;
+  S.results = Hist.latestMap(S.history, TODAS);
+  ArP.guardar(new Set(r.datos.arbol));
+  saveStore();
+  guardarCuenta({ ...c, sincronizado: Date.now() });
+  renderCuenta();
+  if (S.screen === 'hub') renderHub();
+  if (S.screen === 'profile') renderProfile();
+}
+
+async function entrarCuenta(crear) {
+  const servidor = $('cuenta-servidor').value.trim();
+  const apodo = $('cuenta-apodo').value.trim();
+  const clave = $('cuenta-clave').value;
+  if (!/^https?:\/\//.test(servidor)) { renderCuenta('Escribe la dirección del servidor (https://…).', true); return; }
+  renderCuenta(crear ? 'Creando la cuenta…' : 'Entrando…');
+  const cli = Nube.crearCliente(servidor);
+  const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
+  if (!r.ok) { renderCuenta(r.data.error || 'No se pudo.', true); return; }
+  $('cuenta-clave').value = '';
+  guardarCuenta({ servidor, apodo, token: r.data.token });
+  await sincronizarCuenta();
+}
+
+function bindCuenta() {
+  $('cuenta-servidor').addEventListener('change', () => guardarCuenta({ ...leerCuenta(), servidor: $('cuenta-servidor').value.trim() }));
+  $('btn-cuenta-entrar').addEventListener('click', () => entrarCuenta(false));
+  $('btn-cuenta-crear').addEventListener('click', () => entrarCuenta(true));
+  $('btn-cuenta-sync').addEventListener('click', () => sincronizarCuenta());
+  $('btn-cuenta-salir').addEventListener('click', async () => {
+    const c = leerCuenta();
+    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
+    guardarCuenta({ servidor: c.servidor });
+    renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
+  });
+  renderCuenta();
+}
+
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
@@ -2322,6 +2396,7 @@ function boot() {
   conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
   Voice.init();
   bind();
+  bindCuenta();
   $('btn-error-close').addEventListener('click', () => { $('error-bar').hidden = true; erroresSueltos = 0; });
   window.addEventListener('error', (e) => avisarErrorSuelto('error', e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => avisarErrorSuelto('rejection', e.reason));
