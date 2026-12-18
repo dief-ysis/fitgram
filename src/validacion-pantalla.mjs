@@ -8,6 +8,8 @@ import * as Val from './validation.mjs';
 import * as Hist from './history.mjs';
 import { ORDER, TODAS, TESTS } from './pruebas.mjs';
 import { $, esc, num, clamp } from './utiles.mjs';
+import { separarRespaldo, juntarArbol } from './arbol.mjs';
+import * as ArP from './arbol-pantalla.mjs';
 
 /* Lo que esta pantalla necesita de app.mjs (que la importa, no al revés): se conecta al arrancar. */
 let S = null, saveStore = () => {}, show = () => {}, hasDemoData = () => false, resultText = (t, v) => String(v);
@@ -433,9 +435,19 @@ async function cargarRespaldo(file) {
     decir('No pude leer ese archivo. Tiene que ser el JSON que exporta esta misma pantalla, no el CSV.', true);
     return;
   }
-  const r = Val.mergeRecords(S.valid, datos);
+  const { mediciones, arbol } = separarRespaldo(datos);
+  let arbolNuevos = 0;
+  if (arbol) {
+    const antes = ArP.leer();
+    const junto = juntarArbol(antes, arbol);
+    arbolNuevos = junto.size - antes.size;
+    if (arbolNuevos) ArP.guardar(junto);
+  }
+  const r = Val.mergeRecords(S.valid, mediciones);
   if (!r.agregadas && !r.yaEstaban && !r.invalidas) {
-    decir('Ese archivo no traía ninguna medición. No se tocó nada.', true);
+    decir(arbolNuevos
+      ? `Árbol de habilidades: ${arbolNuevos} ${arbolNuevos === 1 ? 'ejercicio dominado nuevo' : 'ejercicios dominados nuevos'}. El archivo no traía mediciones.`
+      : 'Ese archivo no traía ninguna medición. No se tocó nada.', !arbolNuevos);
     return;
   }
   S.valid = r.records;
@@ -445,6 +457,7 @@ async function cargarRespaldo(file) {
   if (r.agregadas) partes.push(`${r.agregadas} ${r.agregadas === 1 ? 'medición nueva' : 'mediciones nuevas'}`);
   if (r.yaEstaban) partes.push(`${r.yaEstaban} que ya ${r.yaEstaban === 1 ? 'estaba' : 'estaban'}`);
   if (r.invalidas) partes.push(`${r.invalidas} que no pude leer`);
+  if (arbolNuevos) partes.push(`${arbolNuevos} ${arbolNuevos === 1 ? 'ejercicio dominado nuevo' : 'ejercicios dominados nuevos'} en el árbol`);
   let txt = `Cargado: ${partes.join(', ')}. No se borró nada de lo que ya había.`;
   if (r.chocan.length) {
     const lista = r.chocan.slice(0, 4).map((c) => `${c.participant} ${TESTS[c.test]?.short || c.test}`).join(', ');
@@ -468,7 +481,9 @@ function bindValid() {
   $('v-save').addEventListener('click', saveValidRecord);
   $('v-back').addEventListener('click', () => show(S.profile.age && S.profile.sex ? 'hub' : 'onb'));
   $('v-csv').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.csv`, '\ufeff' + Val.toCSV(S.valid, ORDER, unitsByTest()), 'text/csv'));
-  $('v-json').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.json`, JSON.stringify(S.valid, null, 2), 'application/json'));
+  // Formato nuevo con el árbol; cargarRespaldo sigue leyendo los archivos antiguos (solo la lista).
+  $('v-json').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.json`,
+    JSON.stringify({ mediciones: S.valid, arbol: [...ArP.leer()] }, null, 2), 'application/json'));
   // El mismo archivo que exporta el botón de al lado, de vuelta.
   $('v-rescate-si').addEventListener('click', () => {
     const r = ultimaCorrida();

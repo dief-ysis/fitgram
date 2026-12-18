@@ -310,6 +310,30 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 .game-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .game-hud { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-family: var(--font-cd); font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #f2f2f3; text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; }
 .game-cue { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-family: var(--font-cd); font-size: 20px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #f2f2f3; text-shadow: 0 1px 4px rgba(0,0,0,.9); pointer-events: none; }
+/* inicio: juego de hoy y evaluación periódica */
+.game-card.hoy-card { border: 2px solid var(--accent); padding: 18px 16px; }
+.hoy-card .test-name { font-size: 22px; }
+.hoy-ir { margin-left: auto; font-family: var(--font-cd); font-weight: 700; font-size: 18px; color: var(--accent-ink); white-space: nowrap; }
+.eval-cab { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.eval-cab .lbl { margin: 0; font-size: 15px; }
+.eval-aviso { margin: 0; }
+.eval-aviso.toca { color: var(--warn); font-weight: 600; }
+/* árbol de habilidades */
+#arbol-ramas .pill { font-size: 17px; padding: 0 4px; }
+#arbol-ramas .pill[aria-pressed="true"] { background: var(--rama); border-color: var(--rama); color: #fff; }
+.arbol-lista { display: flex; flex-direction: column; gap: 8px; }
+.arbol-nivel { margin-top: 10px; }
+.arbol-nodo { border: 1px solid var(--line); border-left: 4px solid var(--rama); padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.arbol-nodo p { margin: 0; }
+.arbol-nodo.bloqueado { opacity: .55; border-left-color: var(--line); }
+.arbol-nodo.dominado { background: color-mix(in srgb, var(--rama) 14%, var(--surface)); }
+.arbol-nodo.final { box-shadow: 0 0 0 1px var(--rama), 0 0 14px color-mix(in srgb, var(--rama) 45%, transparent); }
+.arbol-nodo.combo { border-left-color: #F2B632; }
+.arbol-cab { display: flex; align-items: center; gap: 10px; }
+.arbol-ico { width: 22px; text-align: center; font-weight: 700; color: var(--rama); }
+.arbol-tag { margin-left: auto; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #B8860B; border: 1px solid #F2B632; padding: 1px 6px; }
+.arbol-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.arbol-acciones .btn { width: auto; }
 .game-card { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); }
 .prof-val { font-family: var(--font-cd); font-size: 24px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -397,21 +421,37 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   <!-- 2. Evaluación -->
   <section class="screen" id="scr-hub" hidden>
     <div>
-      <h1 class="screen-title" id="hub-title">Tu evaluación</h1>
-      <p class="screen-sub" id="hub-sub"></p>
+      <h1 class="screen-title">Hoy</h1>
+      <p class="screen-sub" id="hub-hoy-sub"></p>
+    </div>
+    <!-- Idea de José (post feria): el juego es el día a día; la evaluación, periódica. -->
+    <button class="game-card hoy-card" id="btn-open-game" type="button">
+      <span class="test-n" aria-hidden="true">★</span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name" id="hoy-titulo">Juego de hoy</span>
+        <span class="test-q" id="hoy-detalle"></span>
+      </span>
+      <span class="hoy-ir" aria-hidden="true">Jugar ›</span>
+    </button>
+    <button class="game-card" id="btn-open-arbol" type="button">
+      <span class="test-n" aria-hidden="true">⌥</span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name">Árbol de habilidades</span>
+        <span class="test-q" id="hoy-arbol">Ejercicios que se desbloquean al dominar los anteriores.</span>
+      </span>
+    </button>
+    <div class="eval-cab">
+      <h2 class="lbl" id="hub-title">Tu evaluación</h2>
+      <p class="small eval-aviso" id="hub-eval"></p>
+      <p class="small muted" id="hub-sub" style="margin:0"></p>
     </div>
     <div class="test-list" id="test-list"></div>
     <button class="btn" id="btn-hub" type="button"></button>
     <div class="lbl" style="margin-top:6px">Con barra · opcionales</div>
     <p class="small muted" style="margin:-6px 0 0">Necesitas una barra fija o barras paralelas. No entran en el índice FitGram.</p>
     <div class="test-list" id="test-list-barra"></div>
-    <button class="game-card" id="btn-open-game" type="button">
-      <span class="test-n" aria-hidden="true">★</span>
-      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
-        <span class="test-name">Juego · press, sentadilla o flexión</span>
-        <span class="test-q">Para entretenerse. No es parte de la evaluación.</span>
-      </span>
-    </button>
+    <button class="btn ghost" id="btn-instalar" type="button" hidden>Instalar FitGram en este teléfono</button>
+    <p class="small muted" id="instalar-ios" style="margin:0" hidden>Para instalarla en iPhone: botón Compartir → «Agregar a pantalla de inicio».</p>
     <p class="small muted" style="margin:0">Resultados referenciales. No reemplazan una evaluación profesional.</p>
   </section>
 
@@ -618,6 +658,17 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   </section>
 
   <!-- 7. Modo validación (para el equipo, no para quien se evalúa) -->
+  <section class="screen" id="scr-arbol" hidden>
+    <div>
+      <h1 class="screen-title">Árbol de habilidades</h1>
+      <p class="screen-sub" id="arbol-sub"></p>
+    </div>
+    <div class="pill-row" id="arbol-ramas"></div>
+    <div id="arbol-lista" class="arbol-lista"></div>
+    <p class="small muted" style="margin:0">Esquema de José Golborne. Los COMBO piden ejercicios de dos ramas.</p>
+    <div class="btn-row"><button class="btn ghost" id="btn-arbol-back" type="button">Volver</button></div>
+  </section>
+
   <section class="screen" id="scr-valid" hidden>
     <div>
       <h1 class="screen-title">Modo validación</h1>
@@ -728,6 +779,21 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
       <div class="small" id="offline-info">Comprobando…</div>
       <button class="btn quiet sm" id="btn-offline" type="button">Preparar para usar sin conexión</button>
       <div class="small muted">Guarda el detector y los dos modelos (unos 29 MB) en este teléfono. Después la app abre y mide en modo avión, sin pedirle nada a ningún servidor.</div>
+    </div>
+    <div class="field" id="cuenta-box">
+      <div class="lbl">Cuenta (prueba)</div>
+      <div class="small muted">Opcional. Guarda tus resultados y tu árbol en el servidor de FitGram para verlos en otro teléfono. Solo pide un apodo y una clave: ni correo ni nombre.</div>
+      <label class="lbl" for="cuenta-servidor" style="color:var(--ink)">Servidor</label>
+      <input class="inp" id="cuenta-servidor" type="url" autocomplete="off" placeholder="https://…" spellcheck="false">
+      <div id="cuenta-form">
+        <label class="lbl" for="cuenta-apodo" style="color:var(--ink)">Apodo</label>
+        <input class="inp" id="cuenta-apodo" type="text" autocomplete="username" maxlength="24" spellcheck="false">
+        <label class="lbl" for="cuenta-clave" style="color:var(--ink)">Clave (8 caracteres o más)</label>
+        <input class="inp" id="cuenta-clave" type="password" autocomplete="current-password" maxlength="72">
+        <div class="btn-row"><button class="btn sm" id="btn-cuenta-entrar" type="button">Entrar</button><button class="btn ghost sm" id="btn-cuenta-crear" type="button">Crear cuenta</button></div>
+      </div>
+      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button></div>
+      <div class="small" id="cuenta-estado" role="status"></div>
     </div>
     <div class="field">
       <div class="lbl">Ensayo antes de presentar</div>

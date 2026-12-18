@@ -20,7 +20,12 @@ import { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT } from './pruebas.mjs';
 import { $, esc, num, mmss, deg, clamp, sexLabel } from './utiles.mjs';
 import { Voice, Sound, WakeLock } from './sonido.mjs';
 import { esTelefono, waitFor, openCameraStream } from './camara.mjs';
-import { Game, conectarJuego } from './modo-juego.mjs';
+import { Game, conectarJuego, diasJugados } from './modo-juego.mjs';
+import { estadoDelDia, avisoEvaluacion, fechaLocal } from './racha.mjs';
+import * as Ar from './arbol.mjs';
+import { Arbol, conectarArbol } from './arbol-pantalla.mjs';
+import * as ArP from './arbol-pantalla.mjs';
+import * as Nube from './nube.mjs';
 import { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } from './validacion-pantalla.mjs';
 /**
  * Con qué reglas cuenta esta copia de la app: los umbrales, el suavizado y el
@@ -102,7 +107,7 @@ function normsFor(test) {
 
 /* ------------------------------------------------------------------ navegación */
 
-const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game'];
+const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game', 'arbol'];
 
 function show(name) {
   if (S.screen === 'run' && name !== 'run') Runner.teardown();
@@ -113,7 +118,7 @@ function show(name) {
   const inApp = name !== 'onb' && name !== 'run';
   $('tabs').hidden = !inApp;
   for (const b of $('tabs').querySelectorAll('button')) {
-    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result'].includes(name)) || (b.dataset.tab === name);
+    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result', 'arbol'].includes(name)) || (b.dataset.tab === name);
     if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   const t = S.test ? TESTS[S.test] : null;
@@ -210,7 +215,19 @@ function renderHub() {
   barra.innerHTML = '';
   for (const id of BARRA) barra.appendChild(tarjetaPrueba(id, null));
   const done = ORDER.filter((t) => S.results[t]).length;
-  $('hub-title').textContent = done === 3 ? 'Evaluación completa' : 'Tu evaluación';
+  $('hub-title').textContent = done === 3 ? 'Tu evaluación · completa' : 'Tu evaluación';
+  // Arriba, lo diario: el juego y la racha. Abajo, la evaluación con tablas, que es periódica.
+  const dia = estadoDelDia(diasJugados(), fechaLocal());
+  $('hoy-titulo').textContent = dia.titulo;
+  $('hoy-detalle').textContent = dia.detalle;
+  const arb = Ar.resumen(ArP.leer());
+  $('hoy-arbol').textContent = arb.hechos ? `Llevas ${arb.hechos} de ${arb.total} ejercicios dominados.` : 'Ejercicios que se desbloquean al dominar los anteriores.';
+  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
+  $('hub-eval').textContent = aviso.texto;
+  $('hub-eval').classList.toggle('toca', aviso.toca && done > 0);
+  $('hub-hoy-sub').textContent = S.settings.mostrarJuego
+    ? (dia.jugoHoy ? 'Ya entrenaste hoy.' : 'Entrena unos minutos con el juego. La evaluación es cada cierto tiempo.')
+    : 'Tu evaluación de condición física.';
   const sinTabla = S.profile.age != null && !coversAge(S.profile.age);
   $('hub-sub').textContent = `${profileTag()}. ${sinTabla ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años: verás el conteo, no la categoría.` : hasDemoData() ? 'Estás viendo datos de demostración.' : done === 3 ? 'Puedes repetir cualquier prueba cuando quieras.' : '3 pruebas. Descansa lo que necesites entre una y otra.'}`;
   // El juego es un prototipo: se puede ocultar desde Ajustes (por ejemplo, para el pitch) sin publicar otra versión.
@@ -2202,6 +2219,20 @@ function bind() {
   $('set-stand').addEventListener('change', (e) => { $('sheet').hidden = true; if (e.target.checked) enterStand(); else exitStand(); });
   $('btn-next-person').addEventListener('click', nextPerson);
   $('btn-open-game').addEventListener('click', () => Game.open());
+  // Instalar como app (la pregunta de la feria: «¿dónde la descargo?»).
+  let pedidoInstalar = null;
+  const yaInstalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedidoInstalar = e; $('btn-instalar').hidden = false; });
+  window.addEventListener('appinstalled', () => { $('btn-instalar').hidden = true; });
+  $('btn-instalar').addEventListener('click', async () => {
+    if (!pedidoInstalar) return;
+    pedidoInstalar.prompt();
+    await pedidoInstalar.userChoice.catch(() => null);
+    pedidoInstalar = null; $('btn-instalar').hidden = true;
+  });
+  if (!yaInstalada && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('instalar-ios').hidden = false;
+  $('btn-open-arbol').addEventListener('click', () => Arbol.open());
+  $('btn-arbol-back').addEventListener('click', () => show('hub'));
   $('btn-game-start').addEventListener('click', () => Game.start());
   $('btn-game-stop').addEventListener('click', () => { if (Game.state) Game.finish(); else { Game.teardown(); Game.open(); } });
   $('btn-game-back').addEventListener('click', () => show('hub'));
@@ -2300,12 +2331,86 @@ function avisarErrorSuelto(origen, e) {
     : msg;
 }
 
+/* ------------------------------------------------------------------ cuenta (backend en Go, opcional) */
+
+const CLAVE_CUENTA = 'fitgram-cuenta-v1';
+function leerCuenta() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_CUENTA) || 'null') || {}; } catch { return {}; }
+}
+function guardarCuenta(c) {
+  try { localStorage.setItem(CLAVE_CUENTA, JSON.stringify(c)); } catch { /* sin almacenamiento */ }
+}
+
+function renderCuenta(msg, mal) {
+  const c = leerCuenta();
+  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || '';
+  const dentro = !!c.token;
+  $('cuenta-form').hidden = dentro;
+  $('cuenta-activa').hidden = !dentro;
+  const e = $('cuenta-estado');
+  e.classList.toggle('warn', !!mal);
+  e.textContent = msg || (dentro ? `Sesión iniciada como ${c.apodo}.${c.sincronizado ? ` Última sincronización: ${new Date(c.sincronizado).toLocaleString('es-CL')}` : ''}` : '');
+}
+
+async function sincronizarCuenta() {
+  const c = leerCuenta();
+  if (!c.token || !c.servidor) return;
+  if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
+  renderCuenta('Sincronizando…');
+  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()] };
+  const r = await Nube.sincronizar(Nube.crearCliente(c.servidor), c.token, local, TODAS);
+  if (!r.ok) {
+    if (r.status === 401) { delete c.token; guardarCuenta(c); }
+    renderCuenta(r.error, true);
+    return;
+  }
+  S.profile = r.datos.profile;
+  S.history = r.datos.history;
+  S.results = Hist.latestMap(S.history, TODAS);
+  ArP.guardar(new Set(r.datos.arbol));
+  saveStore();
+  guardarCuenta({ ...c, sincronizado: Date.now() });
+  renderCuenta();
+  if (S.screen === 'hub') renderHub();
+  if (S.screen === 'profile') renderProfile();
+}
+
+async function entrarCuenta(crear) {
+  const servidor = $('cuenta-servidor').value.trim();
+  const apodo = $('cuenta-apodo').value.trim();
+  const clave = $('cuenta-clave').value;
+  if (!/^https?:\/\//.test(servidor)) { renderCuenta('Escribe la dirección del servidor (https://…).', true); return; }
+  renderCuenta(crear ? 'Creando la cuenta…' : 'Entrando…');
+  const cli = Nube.crearCliente(servidor);
+  const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
+  if (!r.ok) { renderCuenta(r.data.error || 'No se pudo.', true); return; }
+  $('cuenta-clave').value = '';
+  guardarCuenta({ servidor, apodo, token: r.data.token });
+  await sincronizarCuenta();
+}
+
+function bindCuenta() {
+  $('cuenta-servidor').addEventListener('change', () => guardarCuenta({ ...leerCuenta(), servidor: $('cuenta-servidor').value.trim() }));
+  $('btn-cuenta-entrar').addEventListener('click', () => entrarCuenta(false));
+  $('btn-cuenta-crear').addEventListener('click', () => entrarCuenta(true));
+  $('btn-cuenta-sync').addEventListener('click', () => sincronizarCuenta());
+  $('btn-cuenta-salir').addEventListener('click', async () => {
+    const c = leerCuenta();
+    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
+    guardarCuenta({ servidor: c.servidor });
+    renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
+  });
+  renderCuenta();
+}
+
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
+  conectarArbol({ show, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); } });
   conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
   Voice.init();
   bind();
+  bindCuenta();
   $('btn-error-close').addEventListener('click', () => { $('error-bar').hidden = true; erroresSueltos = 0; });
   window.addEventListener('error', (e) => avisarErrorSuelto('error', e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => avisarErrorSuelto('rejection', e.reason));

@@ -310,6 +310,30 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 .game-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .game-hud { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-family: var(--font-cd); font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #f2f2f3; text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; }
 .game-cue { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-family: var(--font-cd); font-size: 20px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #f2f2f3; text-shadow: 0 1px 4px rgba(0,0,0,.9); pointer-events: none; }
+/* inicio: juego de hoy y evaluación periódica */
+.game-card.hoy-card { border: 2px solid var(--accent); padding: 18px 16px; }
+.hoy-card .test-name { font-size: 22px; }
+.hoy-ir { margin-left: auto; font-family: var(--font-cd); font-weight: 700; font-size: 18px; color: var(--accent-ink); white-space: nowrap; }
+.eval-cab { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.eval-cab .lbl { margin: 0; font-size: 15px; }
+.eval-aviso { margin: 0; }
+.eval-aviso.toca { color: var(--warn); font-weight: 600; }
+/* árbol de habilidades */
+#arbol-ramas .pill { font-size: 17px; padding: 0 4px; }
+#arbol-ramas .pill[aria-pressed="true"] { background: var(--rama); border-color: var(--rama); color: #fff; }
+.arbol-lista { display: flex; flex-direction: column; gap: 8px; }
+.arbol-nivel { margin-top: 10px; }
+.arbol-nodo { border: 1px solid var(--line); border-left: 4px solid var(--rama); padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.arbol-nodo p { margin: 0; }
+.arbol-nodo.bloqueado { opacity: .55; border-left-color: var(--line); }
+.arbol-nodo.dominado { background: color-mix(in srgb, var(--rama) 14%, var(--surface)); }
+.arbol-nodo.final { box-shadow: 0 0 0 1px var(--rama), 0 0 14px color-mix(in srgb, var(--rama) 45%, transparent); }
+.arbol-nodo.combo { border-left-color: #F2B632; }
+.arbol-cab { display: flex; align-items: center; gap: 10px; }
+.arbol-ico { width: 22px; text-align: center; font-weight: 700; color: var(--rama); }
+.arbol-tag { margin-left: auto; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #B8860B; border: 1px solid #F2B632; padding: 1px 6px; }
+.arbol-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.arbol-acciones .btn { width: auto; }
 .game-card { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); }
 .prof-val { font-family: var(--font-cd); font-size: 24px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -397,21 +421,37 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   <!-- 2. Evaluación -->
   <section class="screen" id="scr-hub" hidden>
     <div>
-      <h1 class="screen-title" id="hub-title">Tu evaluación</h1>
-      <p class="screen-sub" id="hub-sub"></p>
+      <h1 class="screen-title">Hoy</h1>
+      <p class="screen-sub" id="hub-hoy-sub"></p>
+    </div>
+    <!-- Idea de José (post feria): el juego es el día a día; la evaluación, periódica. -->
+    <button class="game-card hoy-card" id="btn-open-game" type="button">
+      <span class="test-n" aria-hidden="true">★</span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name" id="hoy-titulo">Juego de hoy</span>
+        <span class="test-q" id="hoy-detalle"></span>
+      </span>
+      <span class="hoy-ir" aria-hidden="true">Jugar ›</span>
+    </button>
+    <button class="game-card" id="btn-open-arbol" type="button">
+      <span class="test-n" aria-hidden="true">⌥</span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name">Árbol de habilidades</span>
+        <span class="test-q" id="hoy-arbol">Ejercicios que se desbloquean al dominar los anteriores.</span>
+      </span>
+    </button>
+    <div class="eval-cab">
+      <h2 class="lbl" id="hub-title">Tu evaluación</h2>
+      <p class="small eval-aviso" id="hub-eval"></p>
+      <p class="small muted" id="hub-sub" style="margin:0"></p>
     </div>
     <div class="test-list" id="test-list"></div>
     <button class="btn" id="btn-hub" type="button"></button>
     <div class="lbl" style="margin-top:6px">Con barra · opcionales</div>
     <p class="small muted" style="margin:-6px 0 0">Necesitas una barra fija o barras paralelas. No entran en el índice FitGram.</p>
     <div class="test-list" id="test-list-barra"></div>
-    <button class="game-card" id="btn-open-game" type="button">
-      <span class="test-n" aria-hidden="true">★</span>
-      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
-        <span class="test-name">Juego · press, sentadilla o flexión</span>
-        <span class="test-q">Para entretenerse. No es parte de la evaluación.</span>
-      </span>
-    </button>
+    <button class="btn ghost" id="btn-instalar" type="button" hidden>Instalar FitGram en este teléfono</button>
+    <p class="small muted" id="instalar-ios" style="margin:0" hidden>Para instalarla en iPhone: botón Compartir → «Agregar a pantalla de inicio».</p>
     <p class="small muted" style="margin:0">Resultados referenciales. No reemplazan una evaluación profesional.</p>
   </section>
 
@@ -618,6 +658,17 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   </section>
 
   <!-- 7. Modo validación (para el equipo, no para quien se evalúa) -->
+  <section class="screen" id="scr-arbol" hidden>
+    <div>
+      <h1 class="screen-title">Árbol de habilidades</h1>
+      <p class="screen-sub" id="arbol-sub"></p>
+    </div>
+    <div class="pill-row" id="arbol-ramas"></div>
+    <div id="arbol-lista" class="arbol-lista"></div>
+    <p class="small muted" style="margin:0">Esquema de José Golborne. Los COMBO piden ejercicios de dos ramas.</p>
+    <div class="btn-row"><button class="btn ghost" id="btn-arbol-back" type="button">Volver</button></div>
+  </section>
+
   <section class="screen" id="scr-valid" hidden>
     <div>
       <h1 class="screen-title">Modo validación</h1>
@@ -729,6 +780,21 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
       <button class="btn quiet sm" id="btn-offline" type="button">Preparar para usar sin conexión</button>
       <div class="small muted">Guarda el detector y los dos modelos (unos 29 MB) en este teléfono. Después la app abre y mide en modo avión, sin pedirle nada a ningún servidor.</div>
     </div>
+    <div class="field" id="cuenta-box">
+      <div class="lbl">Cuenta (prueba)</div>
+      <div class="small muted">Opcional. Guarda tus resultados y tu árbol en el servidor de FitGram para verlos en otro teléfono. Solo pide un apodo y una clave: ni correo ni nombre.</div>
+      <label class="lbl" for="cuenta-servidor" style="color:var(--ink)">Servidor</label>
+      <input class="inp" id="cuenta-servidor" type="url" autocomplete="off" placeholder="https://…" spellcheck="false">
+      <div id="cuenta-form">
+        <label class="lbl" for="cuenta-apodo" style="color:var(--ink)">Apodo</label>
+        <input class="inp" id="cuenta-apodo" type="text" autocomplete="username" maxlength="24" spellcheck="false">
+        <label class="lbl" for="cuenta-clave" style="color:var(--ink)">Clave (8 caracteres o más)</label>
+        <input class="inp" id="cuenta-clave" type="password" autocomplete="current-password" maxlength="72">
+        <div class="btn-row"><button class="btn sm" id="btn-cuenta-entrar" type="button">Entrar</button><button class="btn ghost sm" id="btn-cuenta-crear" type="button">Crear cuenta</button></div>
+      </div>
+      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button></div>
+      <div class="small" id="cuenta-estado" role="status"></div>
+    </div>
     <div class="field">
       <div class="lbl">Ensayo antes de presentar</div>
       <div class="small muted">Revisa en un toque si este equipo está listo: cámara, detector, velocidad, sensores, voz, sin conexión y batería. Pide la cámara unos segundos.</div>
@@ -765,6 +831,267 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 </script>
 <script type="module">
 const __mods = {};
+// ---- arbol.mjs ----
+__mods["arbol"] = (() => {
+/* ====================================================================
+   FitGram — árbol de habilidades (2-dic-2026).
+
+   Copia del esquema de José Golborne «Árbol de habilidades · autocarga»
+   (imagen del 1-dic-2026): 4 ramas, 6 niveles. Un ejercicio se desbloquea al
+   dominar todos sus requisitos; los COMBO piden requisitos de dos ramas.
+
+   ⚖️ Qué significa «dominar» cada ejercicio lo define José. Mientras tanto, la
+   persona lo marca a mano. El campo `meta` queda vacío para que José escriba
+   el criterio (ej. «3 series de 10 con buena técnica») sin tocar la lógica.
+   `juego` dice qué ejercicio del modo juego sirve para practicarlo.
+   ==================================================================== */
+
+const RAMAS = {
+  traccion: { nombre: 'Tracción', color: '#4A9EF0' },
+  empuje: { nombre: 'Empuje', color: '#EF6A4C' },
+  piernas: { nombre: 'Piernas', color: '#3DD68C' },
+  core: { nombre: 'Core', color: '#A57CF0' },
+};
+
+const NIVELES = ['Base', 'Fundamentos', 'Intermedio', 'Avanzado', 'Experto', 'Maestría'];
+
+// [id, nombre, rama, nivel (1-6), requisitos, extra]
+const FILAS = [
+  // Tracción
+  ['colgarse', 'Colgarse en barra', 'traccion', 1, []],
+  ['dom-australiana', 'Dominada australiana', 'traccion', 2, ['colgarse']],
+  ['retraccion-escapular', 'Retracción escapular', 'traccion', 2, ['colgarse']],
+  ['dom-negativa', 'Dominada negativa', 'traccion', 3, ['dom-australiana', 'retraccion-escapular']],
+  ['dominada', 'Dominada', 'traccion', 4, ['dom-negativa']],
+  ['dom-arquero', 'Dominada arquero', 'traccion', 5, ['dominada']],
+  ['dom-explosiva', 'Dominada explosiva', 'traccion', 5, ['dominada']],
+  ['dom-una-mano', 'Dominada a una mano', 'traccion', 6, ['dom-arquero'], { final: true }],
+  ['muscle-up', 'Muscle up', 'traccion', 6, ['dom-explosiva', 'fondos-paralelas'], { final: true, combo: true }],
+  // Empuje
+  ['fondos-banco', 'Fondos en banco', 'empuje', 1, []],
+  ['flex-pared', 'Flexión en pared', 'empuje', 1, []],
+  ['flex-inclinada', 'Flexión inclinada', 'empuje', 2, ['flex-pared']],
+  ['fondos-paralelas', 'Fondos en paralelas', 'empuje', 3, ['fondos-banco']],
+  ['flexion', 'Flexión de brazos', 'empuje', 3, ['flex-inclinada'], { juego: 'flexion' }],
+  ['pike', 'Pike push-up', 'empuje', 3, ['flex-inclinada']],
+  ['flex-aplauso', 'Flexión con aplauso', 'empuje', 4, ['flexion']],
+  ['flex-diamante', 'Flexión diamante', 'empuje', 4, ['flexion']],
+  ['parada-pared', 'Parada de manos en pared', 'empuje', 4, ['pike']],
+  ['flex-doble-aplauso', 'Flexión con doble aplauso', 'empuje', 5, ['flex-aplauso']],
+  ['flex-arquero', 'Flexión arquero', 'empuje', 5, ['flex-diamante']],
+  ['parada-libre', 'Parada de manos libre', 'empuje', 5, ['parada-pared']],
+  ['flex-una-mano', 'Flexión a una mano', 'empuje', 6, ['flex-arquero'], { final: true }],
+  ['flex-parada', 'Flexión en parada de manos', 'empuje', 6, ['parada-libre'], { final: true }],
+  // Piernas
+  ['sent-asistida', 'Sentadilla asistida', 'piernas', 1, []],
+  ['puente-gluteo', 'Puente de glúteo', 'piernas', 1, []],
+  ['sentadilla', 'Sentadilla', 'piernas', 2, ['sent-asistida'], { juego: 'sentadilla' }],
+  ['puente-una-pierna', 'Puente a una pierna', 'piernas', 2, ['puente-gluteo']],
+  ['sent-salto', 'Sentadilla con salto', 'piernas', 3, ['sentadilla']],
+  ['zancada', 'Zancada', 'piernas', 3, ['sentadilla']],
+  ['burpee', 'Burpee', 'piernas', 4, ['sent-salto', 'flexion'], { combo: true }],
+  ['bulgara', 'Sentadilla búlgara', 'piernas', 4, ['zancada']],
+  ['nordico-negativo', 'Curl nórdico negativo', 'piernas', 4, ['puente-una-pierna']],
+  ['pistol-asistido', 'Pistol asistido', 'piernas', 5, ['bulgara']],
+  ['nordico', 'Curl nórdico', 'piernas', 5, ['nordico-negativo']],
+  ['pistol', 'Pistol squat', 'piernas', 6, ['pistol-asistido'], { final: true }],
+  // Core
+  ['plancha', 'Plancha', 'core', 1, []],
+  ['hollow', 'Hollow hold', 'core', 2, ['plancha']],
+  ['plancha-lateral', 'Plancha lateral', 'core', 2, ['plancha']],
+  ['elev-piernas', 'Elevación de piernas', 'core', 3, ['hollow']],
+  ['rodillas-pecho', 'Rodillas al pecho colgado', 'core', 3, ['plancha-lateral']],
+  ['l-sit', 'L-sit', 'core', 4, ['elev-piernas']],
+  ['toes-bar', 'Toes to bar', 'core', 4, ['rodillas-pecho']],
+  ['v-sit', 'V-sit', 'core', 5, ['l-sit']],
+  ['dragon-negativo', 'Dragon flag negativo', 'core', 5, ['toes-bar']],
+  ['dragon-flag', 'Dragon flag', 'core', 6, ['v-sit', 'dragon-negativo'], { final: true }],
+];
+
+const NODOS = Object.fromEntries(FILAS.map(([id, nombre, rama, nivel, req, extra = {}]) =>
+  [id, { id, nombre, rama, nivel, req, combo: !!extra.combo, final: !!extra.final, juego: extra.juego || null, meta: extra.meta || '' }]));
+
+/** 'dominado' | 'disponible' | 'bloqueado' */
+function estado(id, dominados) {
+  if (dominados.has(id)) return 'dominado';
+  return NODOS[id].req.every((r) => dominados.has(r)) ? 'disponible' : 'bloqueado';
+}
+
+/** Marca o desmarca. Al desmarcar, también desmarca lo que dependía de él (ya no cumple requisitos). */
+function alternar(id, dominados) {
+  const d = new Set(dominados);
+  if (d.has(id)) {
+    const quitar = [id];
+    while (quitar.length) {
+      const x = quitar.pop();
+      if (!d.delete(x)) continue;
+      for (const n of Object.values(NODOS)) if (n.req.includes(x)) quitar.push(n.id);
+    }
+  } else if (estado(id, d) === 'disponible') d.add(id);
+  return d;
+}
+
+function nodosDeRama(rama) {
+  return Object.values(NODOS).filter((n) => n.rama === rama).sort((a, b) => a.nivel - b.nivel);
+}
+
+function resumen(dominados) {
+  const total = Object.keys(NODOS).length;
+  const hechos = Object.keys(NODOS).filter((id) => dominados.has(id)).length;
+  return { total, hechos };
+}
+
+/**
+ * Devuelve la lista de requisitos que faltan para desbloquear un ejercicio.
+ * Cada requisito se muestra con su nombre; si es de otra rama, incluye la rama entre paréntesis.
+ * Si el ejercicio ya está dominado o disponible, devuelve un arreglo vacío.
+ */
+function faltantes(id, dominados) {
+  const st = estado(id, dominados);
+  if (st !== 'bloqueado') return [];
+  const n = NODOS[id];
+  return n.req.filter((r) => !dominados.has(r)).map((r) => {
+    const x = NODOS[r];
+    return x.rama === n.rama ? x.nombre : `${x.nombre} (${RAMAS[x.rama].nombre.toLowerCase()})`;
+  });
+}
+
+/**
+ * Lee un respaldo JSON de la pantalla de validación.
+ *   formato antiguo: [mediciones...]
+ *   formato nuevo:   { mediciones: [...], arbol: [ids dominados] }
+ * Del árbol se quedan solo los ids que existen; `arbol` es null si no venía.
+ */
+function separarRespaldo(datos) {
+  if (Array.isArray(datos)) return { mediciones: datos, arbol: null };
+  if (datos && typeof datos === 'object') {
+    const arbol = Array.isArray(datos.arbol) ? [...new Set(datos.arbol.filter((id) => typeof id === 'string' && NODOS[id]))] : null;
+    return { mediciones: Array.isArray(datos.mediciones) ? datos.mediciones : [], arbol };
+  }
+  return { mediciones: [], arbol: null };
+}
+
+/** Junta lo dominado en el teléfono con lo del respaldo, sin quitar nada (como las mediciones). */
+function juntarArbol(actual, entrante) {
+  return new Set([...actual, ...entrante]);
+}
+
+return { RAMAS, NIVELES, NODOS, estado, alternar, nodosDeRama, resumen, faltantes, separarRespaldo, juntarArbol };
+})();
+// ---- utiles.mjs ----
+__mods["utiles"] = (() => {
+/* ====================================================================
+   FitGram — utilidades chicas de pantalla y formato (números con coma, grados, minutos).
+   (separado de app.mjs el 27-nov-2026)
+   ==================================================================== */
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v, d = 0) => (v == null || !isFinite(v) ? '—' : Number(v).toFixed(d).replace('.', ','));
+const mmss = (sec) => { const s = Math.max(0, Math.floor(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const deg = (v) => (v == null || !isFinite(v) ? '—' : `${Math.round(v)}°`);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const sexLabel = (s) => (s === 'F' ? 'Mujer' : 'Hombre');
+
+return { $, esc, num, mmss, deg, clamp, sexLabel };
+})();
+// ---- arbol-pantalla.mjs ----
+__mods["arbol-pantalla"] = (() => {
+/* ====================================================================
+   FitGram — pantalla del árbol de habilidades (la lógica está en arbol.mjs).
+   Se guarda aparte de las evaluaciones, en su propia clave de localStorage.
+   ==================================================================== */
+
+const Ar = __mods["arbol"];
+const { $, esc } = __mods["utiles"];
+
+const CLAVE = 'fitgram-arbol-v1';
+
+let app = { show: () => {}, abrirJuego: () => {} };
+function conectarArbol(a) { app = a; }
+
+function leer() {
+  try { return new Set(JSON.parse(localStorage.getItem(CLAVE) || '[]')); } catch { return new Set(); }
+}
+function guardar(d) {
+  try { localStorage.setItem(CLAVE, JSON.stringify([...d])); } catch { /* sin almacenamiento */ }
+}
+
+const Arbol = {
+  rama: 'empuje',
+
+  open() { app.show('arbol'); this.render(); },
+
+  render() {
+    const dom = leer();
+    const { total, hechos } = Ar.resumen(dom);
+    $('arbol-sub').textContent = `Domina un ejercicio para desbloquear el siguiente. Llevas ${hechos} de ${total}.`;
+
+    const tabs = $('arbol-ramas');
+    tabs.innerHTML = '';
+    for (const [k, r] of Object.entries(Ar.RAMAS)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pill'; b.textContent = r.nombre;
+      b.setAttribute('aria-pressed', String(k === this.rama));
+      b.style.setProperty('--rama', r.color);
+      b.addEventListener('click', () => { this.rama = k; this.render(); });
+      tabs.appendChild(b);
+    }
+
+    const lista = $('arbol-lista');
+    lista.innerHTML = '';
+    lista.style.setProperty('--rama', Ar.RAMAS[this.rama].color);
+    let nivel = 0;
+    for (const n of Ar.nodosDeRama(this.rama)) {
+      if (n.nivel !== nivel) {
+        nivel = n.nivel;
+        const h = document.createElement('div');
+        h.className = 'lbl arbol-nivel';
+        h.textContent = `Nivel ${nivel} · ${Ar.NIVELES[nivel - 1]} ${'★'.repeat(nivel)}`;
+        lista.appendChild(h);
+      }
+      const st = Ar.estado(n.id, dom);
+      const faltan = Ar.faltantes(n.id, dom);
+      const el = document.createElement('div');
+      el.className = `arbol-nodo ${st}${n.final ? ' final' : ''}${n.combo ? ' combo' : ''}`;
+      el.innerHTML = `
+        <div class="arbol-cab">
+          <span class="arbol-ico" aria-hidden="true">${st === 'dominado' ? '✓' : st === 'bloqueado' ? '🔒' : '○'}</span>
+          <span class="test-name">${esc(n.nombre)}</span>
+          ${n.combo ? '<span class="arbol-tag">Combo</span>' : ''}
+        </div>
+        ${st === 'bloqueado' ? `<p class="small muted">Necesitas: ${esc(faltan.join(' y '))}</p>` : ''}
+        ${n.meta ? `<p class="small">Meta: ${esc(n.meta)}</p>` : ''}`;
+      if (st !== 'bloqueado') {
+        const row = document.createElement('div');
+        row.className = 'arbol-acciones';
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn ghost sm';
+        b.textContent = st === 'dominado' ? 'Desmarcar' : 'Lo domino';
+        b.addEventListener('click', () => {
+          if (st === 'dominado') {
+            const arrastra = Ar.alternar(n.id, dom).size < dom.size - 1;
+            if (arrastra && !confirm('También se desmarcan los ejercicios que dependían de este. ¿Seguir?')) return;
+          }
+          guardar(Ar.alternar(n.id, dom)); this.render();
+        });
+        row.appendChild(b);
+        if (n.juego) {
+          const j = document.createElement('button');
+          j.type = 'button'; j.className = 'btn sm';
+          j.textContent = 'Practicar en el juego';
+          j.addEventListener('click', () => app.abrirJuego(n.juego));
+          row.appendChild(j);
+        }
+        el.appendChild(row);
+      }
+      lista.appendChild(el);
+    }
+  },
+};
+
+return { Arbol, conectarArbol, leer, guardar };
+})();
 // ---- calidad.mjs ----
 __mods["calidad"] = (() => {
 /* ====================================================================
@@ -2857,6 +3184,82 @@ const Engine = {
 
 return { CFG, MP_VERSION, URLS, fetchBytes, fetchModel, Engine };
 })();
+// ---- racha.mjs ----
+__mods["racha"] = (() => {
+/* ====================================================================
+   FitGram — racha de días seguidos jugando (8-dic-2026).
+   Las fechas son textos 'AAAA-MM-DD' en hora local. No se usa Date con esos
+   textos, porque los interpreta en UTC y en Chile se corre un día.
+   ==================================================================== */
+
+/** Número de día absoluto (días desde una época fija) para una fecha civil. */
+function diaNumero(txt) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(txt || '');
+  if (!m) return null;
+  let a = +m[1], mes = +m[2];
+  const d = +m[3];
+  if (mes < 1 || mes > 12 || d < 1 || d > 31) return null;
+  // Algoritmo de días civiles (H. Hinnant): exacto con años bisiestos.
+  a -= mes <= 2 ? 1 : 0;
+  const era = Math.floor(a / 400);
+  const ae = a - era * 400;
+  const dda = Math.floor((153 * (mes + (mes > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const dde = ae * 365 + Math.floor(ae / 4) - Math.floor(ae / 100) + dda;
+  return era * 146097 + dde;
+}
+
+/**
+ * Días seguidos jugados que terminan hoy o ayer (si fue ayer, la racha sigue viva).
+ * @param {string[]} fechas días jugados, con repetidos o desordenados
+ * @param {string} hoy
+ */
+function racha(fechas, hoy) {
+  const h = diaNumero(hoy);
+  if (h == null) return 0;
+  const dias = new Set((fechas || []).map(diaNumero).filter((n) => n != null && n <= h));
+  let d = dias.has(h) ? h : h - 1;
+  let n = 0;
+  while (dias.has(d)) { n++; d--; }
+  return n;
+}
+
+/** 'AAAA-MM-DD' de una fecha en hora local. */
+function fechaLocal(fecha = new Date()) {
+  const p = (x) => String(x).padStart(2, '0');
+  return `${fecha.getFullYear()}-${p(fecha.getMonth() + 1)}-${p(fecha.getDate())}`;
+}
+
+/**
+ * Lo que muestra la tarjeta «Juego de hoy».
+ * @returns {{racha:number, jugoHoy:boolean, titulo:string, detalle:string}}
+ */
+function estadoDelDia(fechas, hoy) {
+  const n = racha(fechas, hoy);
+  const jugoHoy = (fechas || []).includes(hoy);
+  if (jugoHoy) {
+    return { racha: n, jugoHoy, titulo: n >= 2 ? `🔥 ${n} días seguidos` : 'Jugaste hoy ✓',
+      detalle: 'Listo por hoy. Puedes jugar otra vez si quieres.' };
+  }
+  if (n > 0) {
+    return { racha: n, jugoHoy, titulo: `🔥 Racha de ${n} ${n === 1 ? 'día' : 'días'}`,
+      detalle: 'Juega hoy para no cortarla.' };
+  }
+  return { racha: 0, jugoHoy, titulo: 'Juego de hoy', detalle: 'Unos minutos con sentadillas, flexiones o press. Empieza tu racha.' };
+}
+
+/**
+ * Cuándo toca la evaluación con tablas (periódica, no diaria). Recibe lo que da Hist.dueInfo.
+ * @returns {{toca:boolean, texto:string}}
+ */
+function avisoEvaluacion(info) {
+  if (!info || info.sinceDays == null) return { toca: true, texto: 'Todavía no te evalúas. Son 3 pruebas, unos 10 minutos.' };
+  if (info.due) return { toca: true, texto: `Te toca evaluarte: tu última evaluación fue hace ${info.sinceDays} días.` };
+  const d = info.daysLeft;
+  return { toca: false, texto: `Próxima evaluación en ${d} ${d === 1 ? 'día' : 'días'}. Mientras, entrena con el juego.` };
+}
+
+return { racha, diaNumero, fechaLocal, estadoDelDia, avisoEvaluacion };
+})();
 // ---- skeleton.mjs ----
 __mods["skeleton"] = (() => {
 // FitGram v0 — src/skeleton.mjs
@@ -4348,23 +4751,6 @@ const WakeLock = {
 
 return { Voice, Sound, WakeLock };
 })();
-// ---- utiles.mjs ----
-__mods["utiles"] = (() => {
-/* ====================================================================
-   FitGram — utilidades chicas de pantalla y formato (números con coma, grados, minutos).
-   (separado de app.mjs el 27-nov-2026)
-   ==================================================================== */
-
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const num = (v, d = 0) => (v == null || !isFinite(v) ? '—' : Number(v).toFixed(d).replace('.', ','));
-const mmss = (sec) => { const s = Math.max(0, Math.floor(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const deg = (v) => (v == null || !isFinite(v) ? '—' : `${Math.round(v)}°`);
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const sexLabel = (s) => (s === 'F' ? 'Mujer' : 'Hombre');
-
-return { $, esc, num, mmss, deg, clamp, sexLabel };
-})();
 // ---- modo-juego.mjs ----
 __mods["modo-juego"] = (() => {
 /* ====================================================================
@@ -4379,6 +4765,23 @@ const { Engine } = __mods["motor"];
 const { WakeLock } = __mods["sonido"];
 const { $, esc, num, clamp } = __mods["utiles"];
 const { waitFor, openCameraStream } = __mods["camara"];
+const { racha, fechaLocal } = __mods["racha"];
+
+/* Días jugados, para la racha (el juego del día a día, idea de José). Solo fechas. */
+const CLAVE_DIAS = 'fitgram-juego-dias-v1';
+function diasJugados() {
+  let dias = [];
+  try { dias = JSON.parse(localStorage.getItem(CLAVE_DIAS) || '[]'); } catch { /* vacío */ }
+  return Array.isArray(dias) ? dias.filter((d) => typeof d === 'string') : [];
+}
+function anotarDia() {
+  let dias = diasJugados();
+  const hoy = fechaLocal();
+  if (!dias.includes(hoy)) dias.push(hoy);
+  dias = dias.slice(-90);
+  try { localStorage.setItem(CLAVE_DIAS, JSON.stringify(dias)); } catch { /* sin almacenamiento */ }
+  return racha(dias, hoy);
+}
 
 /** Lo que el juego necesita de app.mjs (que importa este módulo, no al revés): se conecta al arrancar. */
 let app = { show: () => {}, modeloEfectivo: () => 'lite' };
@@ -4609,6 +5012,7 @@ const Game = {
     WakeLock.off();
     $('game-stage').hidden = true;
     document.body.classList.remove('jugando');
+    const dias = r.total > 0 ? anotarDia() : 0;
     const box = $('game-result');
     box.hidden = false;
     box.innerHTML = `<div class="lbl">Fin de la partida · ${esc(Gm.EJERCICIOS[this.ejercicio].nombre)} · ${esc(Gm.FOCUS_LABEL[this.focus])}</div>
@@ -4617,7 +5021,8 @@ const Game = {
         <div class="result-cat">${r.control == null ? '' : `${num(r.control, 0)} %`}</div>
       </div>
       <div class="small">${r.control == null ? '' : `Estuviste dentro del corredor el ${num(r.control, 0)} % del tiempo. `}Duró ${num(r.segundos, 0)} s.</div>
-      <div class="small muted">Esto es un juego: no es una medición ni entrega nivel, y no se guarda en tu perfil.</div>
+      ${dias >= 2 ? `<div class="small"><strong>🔥 ${dias} días seguidos jugando.</strong> Vuelve mañana para no cortar la racha.</div>` : dias === 1 ? '<div class="small">Primer día de tu racha. Vuelve mañana para sumar.</div>' : ''}
+      <div class="small muted">Esto es un juego: no es una medición ni entrega nivel. Solo se anota el día, para la racha.</div>
       <div class="btn-row">
         <button class="btn" id="btn-game-again" type="button">Otra vez</button>
         <button class="btn ghost" id="btn-game-change" type="button">Cambiar ejercicio u objetivo</button>
@@ -4677,7 +5082,7 @@ function mediana(xs) {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
-return { Game, conectarJuego };
+return { Game, conectarJuego, diasJugados };
 })();
 // ---- norms.mjs ----
 __mods["norms"] = (() => {
@@ -5146,6 +5551,96 @@ function fitnessProfile({ pushup = null, squat = null, plank = null } = {}) {
 }
 
 return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
+})();
+// ---- nube.mjs ----
+__mods["nube"] = (() => {
+/* ====================================================================
+   FitGram — cuenta y sincronización con el backend en Go (8-dic-2026).
+
+   La app sigue funcionando sin cuenta y sin internet: esto es opcional. El
+   servidor guarda un documento por persona { profile, history, arbol } con un
+   número de versión; si otro dispositivo guardó antes, responde 409 y aquí se
+   combinan los dos sin perder nada.
+
+   Lógica pura y un cliente que recibe `fetch` por parámetro, para probarlo
+   sin red: `node --test test/nube.test.mjs`.
+   ==================================================================== */
+
+const Hist = __mods["history"];
+
+/** Junta dos historiales: une las series de cada prueba sin repetir resultados de la misma fecha. */
+function juntarHistorial(a, b, order) {
+  const h = Hist.emptyHistory(order);
+  for (const t of order) {
+    const porFecha = new Map();
+    for (const r of [...((a && a[t]) || []), ...((b && b[t]) || [])]) {
+      if (r && r.date && !porFecha.has(r.date)) porFecha.set(r.date, r);
+    }
+    h[t] = [...porFecha.values()];
+  }
+  return Hist.trim(h, order);
+}
+
+/**
+ * Combina lo del teléfono con lo del servidor. Nada se pierde: historial y
+ * árbol se unen; del perfil manda el del teléfono si tiene datos.
+ */
+function combinar(local, remoto, order) {
+  const r = remoto && typeof remoto === 'object' ? remoto : {};
+  const lp = local.profile || {}, rp = r.profile || {};
+  const profile = lp.age && lp.sex ? lp : (rp.age && rp.sex ? rp : lp);
+  const arbol = [...new Set([...(local.arbol || []), ...(Array.isArray(r.arbol) ? r.arbol : [])])];
+  return { profile, history: juntarHistorial(local.history, r.history, order), arbol };
+}
+
+/** Cliente HTTP mínimo. `base` es la URL del servidor, sin la barra final. */
+function crearCliente(base, fetchFn = (...a) => fetch(...a)) {
+  const url = String(base || '').replace(/\/+$/, '');
+  async function pedir(metodo, ruta, token, cuerpo) {
+    const headers = {};
+    if (cuerpo !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let res;
+    try {
+      res = await fetchFn(url + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+    } catch {
+      return { ok: false, status: 0, data: { error: 'No se pudo conectar con el servidor.' } };
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* sin cuerpo */ }
+    return { ok: res.ok, status: res.status, data: data || {} };
+  }
+  return {
+    registro: (apodo, clave) => pedir('POST', '/api/registro', null, { apodo, clave }),
+    sesion: (apodo, clave) => pedir('POST', '/api/sesion', null, { apodo, clave }),
+    salir: (token) => pedir('DELETE', '/api/sesion', token),
+    leer: (token) => pedir('GET', '/api/avance', token),
+    guardar: (token, version, datos) => pedir('PUT', '/api/avance', token, { version, datos }),
+  };
+}
+
+/**
+ * Baja lo del servidor, lo combina con lo local y sube el resultado.
+ * Si otro dispositivo guardó entremedio (409), combina otra vez con lo último y reintenta una vez.
+ * @returns {Promise<{ok:boolean, datos?:object, version?:number, error?:string, status?:number}>}
+ */
+async function sincronizar(cliente, token, local, order) {
+  const r = await cliente.leer(token);
+  if (!r.ok) return { ok: false, status: r.status, error: r.data.error || 'No se pudo leer tu avance.' };
+  let version = Number(r.data.version) || 0;
+  let datos = combinar(local, r.data.datos, order);
+  for (let intento = 0; intento < 2; intento++) {
+    const g = await cliente.guardar(token, version, datos);
+    if (g.ok) return { ok: true, datos, version: Number(g.data.version) };
+    if (g.status !== 409) return { ok: false, status: g.status, error: g.data.error || 'No se pudo guardar tu avance.' };
+    const actual = g.data.actual || {};
+    version = Number(actual.version) || 0;
+    datos = combinar(datos, actual.datos, order);
+  }
+  return { ok: false, status: 409, error: 'Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.' };
+}
+
+return { combinar, juntarHistorial, crearCliente, sincronizar };
 })();
 // ---- orientation.mjs ----
 __mods["orientation"] = (() => {
@@ -7727,6 +8222,8 @@ const Val = __mods["validation"];
 const Hist = __mods["history"];
 const { ORDER, TODAS, TESTS } = __mods["pruebas"];
 const { $, esc, num, clamp } = __mods["utiles"];
+const { separarRespaldo, juntarArbol } = __mods["arbol"];
+const ArP = __mods["arbol-pantalla"];
 
 /* Lo que esta pantalla necesita de app.mjs (que la importa, no al revés): se conecta al arrancar. */
 let S = null, saveStore = () => {}, show = () => {}, hasDemoData = () => false, resultText = (t, v) => String(v);
@@ -8152,9 +8649,19 @@ async function cargarRespaldo(file) {
     decir('No pude leer ese archivo. Tiene que ser el JSON que exporta esta misma pantalla, no el CSV.', true);
     return;
   }
-  const r = Val.mergeRecords(S.valid, datos);
+  const { mediciones, arbol } = separarRespaldo(datos);
+  let arbolNuevos = 0;
+  if (arbol) {
+    const antes = ArP.leer();
+    const junto = juntarArbol(antes, arbol);
+    arbolNuevos = junto.size - antes.size;
+    if (arbolNuevos) ArP.guardar(junto);
+  }
+  const r = Val.mergeRecords(S.valid, mediciones);
   if (!r.agregadas && !r.yaEstaban && !r.invalidas) {
-    decir('Ese archivo no traía ninguna medición. No se tocó nada.', true);
+    decir(arbolNuevos
+      ? `Árbol de habilidades: ${arbolNuevos} ${arbolNuevos === 1 ? 'ejercicio dominado nuevo' : 'ejercicios dominados nuevos'}. El archivo no traía mediciones.`
+      : 'Ese archivo no traía ninguna medición. No se tocó nada.', !arbolNuevos);
     return;
   }
   S.valid = r.records;
@@ -8164,6 +8671,7 @@ async function cargarRespaldo(file) {
   if (r.agregadas) partes.push(`${r.agregadas} ${r.agregadas === 1 ? 'medición nueva' : 'mediciones nuevas'}`);
   if (r.yaEstaban) partes.push(`${r.yaEstaban} que ya ${r.yaEstaban === 1 ? 'estaba' : 'estaban'}`);
   if (r.invalidas) partes.push(`${r.invalidas} que no pude leer`);
+  if (arbolNuevos) partes.push(`${arbolNuevos} ${arbolNuevos === 1 ? 'ejercicio dominado nuevo' : 'ejercicios dominados nuevos'} en el árbol`);
   let txt = `Cargado: ${partes.join(', ')}. No se borró nada de lo que ya había.`;
   if (r.chocan.length) {
     const lista = r.chocan.slice(0, 4).map((c) => `${c.participant} ${TESTS[c.test]?.short || c.test}`).join(', ');
@@ -8187,7 +8695,9 @@ function bindValid() {
   $('v-save').addEventListener('click', saveValidRecord);
   $('v-back').addEventListener('click', () => show(S.profile.age && S.profile.sex ? 'hub' : 'onb'));
   $('v-csv').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.csv`, '\ufeff' + Val.toCSV(S.valid, ORDER, unitsByTest()), 'text/csv'));
-  $('v-json').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.json`, JSON.stringify(S.valid, null, 2), 'application/json'));
+  // Formato nuevo con el árbol; cargarRespaldo sigue leyendo los archivos antiguos (solo la lista).
+  $('v-json').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.json`,
+    JSON.stringify({ mediciones: S.valid, arbol: [...ArP.leer()] }, null, 2), 'application/json'));
   // El mismo archivo que exporta el botón de al lado, de vuelta.
   $('v-rescate-si').addEventListener('click', () => {
     const r = ultimaCorrida();
@@ -8280,7 +8790,12 @@ const { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT } = __mods["pruebas"];
 const { $, esc, num, mmss, deg, clamp, sexLabel } = __mods["utiles"];
 const { Voice, Sound, WakeLock } = __mods["sonido"];
 const { esTelefono, waitFor, openCameraStream } = __mods["camara"];
-const { Game, conectarJuego } = __mods["modo-juego"];
+const { Game, conectarJuego, diasJugados } = __mods["modo-juego"];
+const { estadoDelDia, avisoEvaluacion, fechaLocal } = __mods["racha"];
+const Ar = __mods["arbol"];
+const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
+const ArP = __mods["arbol-pantalla"];
+const Nube = __mods["nube"];
 const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
 /**
  * Con qué reglas cuenta esta copia de la app: los umbrales, el suavizado y el
@@ -8362,7 +8877,7 @@ function normsFor(test) {
 
 /* ------------------------------------------------------------------ navegación */
 
-const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game'];
+const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game', 'arbol'];
 
 function show(name) {
   if (S.screen === 'run' && name !== 'run') Runner.teardown();
@@ -8373,7 +8888,7 @@ function show(name) {
   const inApp = name !== 'onb' && name !== 'run';
   $('tabs').hidden = !inApp;
   for (const b of $('tabs').querySelectorAll('button')) {
-    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result'].includes(name)) || (b.dataset.tab === name);
+    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result', 'arbol'].includes(name)) || (b.dataset.tab === name);
     if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   const t = S.test ? TESTS[S.test] : null;
@@ -8470,7 +8985,19 @@ function renderHub() {
   barra.innerHTML = '';
   for (const id of BARRA) barra.appendChild(tarjetaPrueba(id, null));
   const done = ORDER.filter((t) => S.results[t]).length;
-  $('hub-title').textContent = done === 3 ? 'Evaluación completa' : 'Tu evaluación';
+  $('hub-title').textContent = done === 3 ? 'Tu evaluación · completa' : 'Tu evaluación';
+  // Arriba, lo diario: el juego y la racha. Abajo, la evaluación con tablas, que es periódica.
+  const dia = estadoDelDia(diasJugados(), fechaLocal());
+  $('hoy-titulo').textContent = dia.titulo;
+  $('hoy-detalle').textContent = dia.detalle;
+  const arb = Ar.resumen(ArP.leer());
+  $('hoy-arbol').textContent = arb.hechos ? `Llevas ${arb.hechos} de ${arb.total} ejercicios dominados.` : 'Ejercicios que se desbloquean al dominar los anteriores.';
+  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
+  $('hub-eval').textContent = aviso.texto;
+  $('hub-eval').classList.toggle('toca', aviso.toca && done > 0);
+  $('hub-hoy-sub').textContent = S.settings.mostrarJuego
+    ? (dia.jugoHoy ? 'Ya entrenaste hoy.' : 'Entrena unos minutos con el juego. La evaluación es cada cierto tiempo.')
+    : 'Tu evaluación de condición física.';
   const sinTabla = S.profile.age != null && !coversAge(S.profile.age);
   $('hub-sub').textContent = `${profileTag()}. ${sinTabla ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años: verás el conteo, no la categoría.` : hasDemoData() ? 'Estás viendo datos de demostración.' : done === 3 ? 'Puedes repetir cualquier prueba cuando quieras.' : '3 pruebas. Descansa lo que necesites entre una y otra.'}`;
   // El juego es un prototipo: se puede ocultar desde Ajustes (por ejemplo, para el pitch) sin publicar otra versión.
@@ -10462,6 +10989,20 @@ function bind() {
   $('set-stand').addEventListener('change', (e) => { $('sheet').hidden = true; if (e.target.checked) enterStand(); else exitStand(); });
   $('btn-next-person').addEventListener('click', nextPerson);
   $('btn-open-game').addEventListener('click', () => Game.open());
+  // Instalar como app (la pregunta de la feria: «¿dónde la descargo?»).
+  let pedidoInstalar = null;
+  const yaInstalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedidoInstalar = e; $('btn-instalar').hidden = false; });
+  window.addEventListener('appinstalled', () => { $('btn-instalar').hidden = true; });
+  $('btn-instalar').addEventListener('click', async () => {
+    if (!pedidoInstalar) return;
+    pedidoInstalar.prompt();
+    await pedidoInstalar.userChoice.catch(() => null);
+    pedidoInstalar = null; $('btn-instalar').hidden = true;
+  });
+  if (!yaInstalada && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('instalar-ios').hidden = false;
+  $('btn-open-arbol').addEventListener('click', () => Arbol.open());
+  $('btn-arbol-back').addEventListener('click', () => show('hub'));
   $('btn-game-start').addEventListener('click', () => Game.start());
   $('btn-game-stop').addEventListener('click', () => { if (Game.state) Game.finish(); else { Game.teardown(); Game.open(); } });
   $('btn-game-back').addEventListener('click', () => show('hub'));
@@ -10560,12 +11101,86 @@ function avisarErrorSuelto(origen, e) {
     : msg;
 }
 
+/* ------------------------------------------------------------------ cuenta (backend en Go, opcional) */
+
+const CLAVE_CUENTA = 'fitgram-cuenta-v1';
+function leerCuenta() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_CUENTA) || 'null') || {}; } catch { return {}; }
+}
+function guardarCuenta(c) {
+  try { localStorage.setItem(CLAVE_CUENTA, JSON.stringify(c)); } catch { /* sin almacenamiento */ }
+}
+
+function renderCuenta(msg, mal) {
+  const c = leerCuenta();
+  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || '';
+  const dentro = !!c.token;
+  $('cuenta-form').hidden = dentro;
+  $('cuenta-activa').hidden = !dentro;
+  const e = $('cuenta-estado');
+  e.classList.toggle('warn', !!mal);
+  e.textContent = msg || (dentro ? `Sesión iniciada como ${c.apodo}.${c.sincronizado ? ` Última sincronización: ${new Date(c.sincronizado).toLocaleString('es-CL')}` : ''}` : '');
+}
+
+async function sincronizarCuenta() {
+  const c = leerCuenta();
+  if (!c.token || !c.servidor) return;
+  if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
+  renderCuenta('Sincronizando…');
+  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()] };
+  const r = await Nube.sincronizar(Nube.crearCliente(c.servidor), c.token, local, TODAS);
+  if (!r.ok) {
+    if (r.status === 401) { delete c.token; guardarCuenta(c); }
+    renderCuenta(r.error, true);
+    return;
+  }
+  S.profile = r.datos.profile;
+  S.history = r.datos.history;
+  S.results = Hist.latestMap(S.history, TODAS);
+  ArP.guardar(new Set(r.datos.arbol));
+  saveStore();
+  guardarCuenta({ ...c, sincronizado: Date.now() });
+  renderCuenta();
+  if (S.screen === 'hub') renderHub();
+  if (S.screen === 'profile') renderProfile();
+}
+
+async function entrarCuenta(crear) {
+  const servidor = $('cuenta-servidor').value.trim();
+  const apodo = $('cuenta-apodo').value.trim();
+  const clave = $('cuenta-clave').value;
+  if (!/^https?:\/\//.test(servidor)) { renderCuenta('Escribe la dirección del servidor (https://…).', true); return; }
+  renderCuenta(crear ? 'Creando la cuenta…' : 'Entrando…');
+  const cli = Nube.crearCliente(servidor);
+  const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
+  if (!r.ok) { renderCuenta(r.data.error || 'No se pudo.', true); return; }
+  $('cuenta-clave').value = '';
+  guardarCuenta({ servidor, apodo, token: r.data.token });
+  await sincronizarCuenta();
+}
+
+function bindCuenta() {
+  $('cuenta-servidor').addEventListener('change', () => guardarCuenta({ ...leerCuenta(), servidor: $('cuenta-servidor').value.trim() }));
+  $('btn-cuenta-entrar').addEventListener('click', () => entrarCuenta(false));
+  $('btn-cuenta-crear').addEventListener('click', () => entrarCuenta(true));
+  $('btn-cuenta-sync').addEventListener('click', () => sincronizarCuenta());
+  $('btn-cuenta-salir').addEventListener('click', async () => {
+    const c = leerCuenta();
+    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
+    guardarCuenta({ servidor: c.servidor });
+    renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
+  });
+  renderCuenta();
+}
+
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
+  conectarArbol({ show, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); } });
   conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
   Voice.init();
   bind();
+  bindCuenta();
   $('btn-error-close').addEventListener('click', () => { $('error-bar').hidden = true; erroresSueltos = 0; });
   window.addEventListener('error', (e) => avisarErrorSuelto('error', e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => avisarErrorSuelto('rejection', e.reason));
