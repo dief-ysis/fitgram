@@ -1,0 +1,30 @@
+# /etc/systemd/system/fitgram-api.service
+[Unit]
+Description=FitGram API (cuentas y avance)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=fitgram
+Group=fitgram
+Environment=FITGRAM_DIR=/var/lib/fitgram
+Environment=FITGRAM_DIRECCION=127.0.0.1:8080
+Environment=FITGRAM_ORIGEN=https://dief-ysis.github.io
+ExecStart=/usr/local/bin/fitgram-api
+Restart=on-failure
+RestartSec=5
+# Aislamiento: solo puede escribir en su carpeta de datos
+StateDirectory=fitgram
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
