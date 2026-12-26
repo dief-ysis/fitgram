@@ -72,6 +72,8 @@ test('el script armado dentro de index.html es JavaScript válido de punta a pun
   const app = scripts.find((s) => s.includes('__mods'));
   assert.ok(app, 'no encontré el script de los módulos');
   // Solo se compila, no se ejecuta: así se detecta un script cortado o con un error de sintaxis.
-  assert.doesNotThrow(() => new Function(app), 'el script de la app no compila');
+  // Como función asíncrona, porque es un <script type="module"> y usa await al cargar el núcleo.
+  const AsyncFunction = (async () => {}).constructor;
+  assert.doesNotThrow(() => new AsyncFunction(app), 'el script de la app no compila');
   assert.ok(app.includes('__mods["app"]'), 'el script llega entero hasta el módulo app');
 });

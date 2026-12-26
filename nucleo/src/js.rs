@@ -142,6 +142,39 @@ pub fn valor_numero(x: f64) -> Value {
     }
 }
 
+/// `Math.hypot` tal como lo hace V8 (escala por el mayor y suma con compensación de Kahan),
+/// para que distancias y ángulos salgan idénticos bit a bit a los de JS.
+pub fn hypot(v: &[f64]) -> f64 {
+    let mut max: f64 = 0.0;
+    let mut nan = false;
+    for &x in v {
+        let a = x.abs();
+        if a.is_nan() {
+            nan = true;
+        } else if a > max {
+            max = a;
+        }
+    }
+    if max == f64::INFINITY {
+        return f64::INFINITY;
+    }
+    if nan {
+        return f64::NAN;
+    }
+    if max == 0.0 {
+        return 0.0;
+    }
+    let (mut suma, mut comp) = (0.0f64, 0.0f64);
+    for &x in v {
+        let n = x.abs() / max;
+        let sumando = n * n - comp;
+        let prel = suma + sumando;
+        comp = (prel - suma) - sumando;
+        suma = prel;
+    }
+    suma.sqrt() * max
+}
+
 /// `Math.round`: la mitad sube hacia +∞.
 pub fn redondear(x: f64) -> f64 {
     let f = x.floor();

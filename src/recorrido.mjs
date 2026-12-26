@@ -16,11 +16,12 @@
 
 import { EX_CONFIG } from './exercises.mjs';
 
-const ARRIBA_CODO = 165;     // brazos bien estirados: 0 % del recorrido
-const ARRIBA_CADERA = -0.9;  // de pie, la cadera queda ~0,9 muslos sobre la rodilla
-const ARRIBA_RODILLA = 170;
+import { llamar, crearObjeto } from './nucleo.mjs';
 
-const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+// La cuenta vive en el núcleo en Rust (nucleo/src/recorrido.rs); el dibujo se queda aquí.
+
+/** Las metas del conteo que mira el medidor (salen de EX_CONFIG, la misma fuente que el conteo). */
+const metas = (test) => ({ bottomElbow: EX_CONFIG[test]?.bottomElbow ?? null, parallelTol: EX_CONFIG.squat.parallelTol, bottomKnee: EX_CONFIG.squat.bottomKnee });
 
 /**
  * Cuánto del recorrido lleva la persona: 0 = arriba, 1 = justo en la meta; puede pasar de 1 (más profundo que la meta).
@@ -28,30 +29,20 @@ const fin = (v) => typeof v === 'number' && Number.isFinite(v);
  */
 function progreso(test, m) {
   if (!m) return null;
-  if (test === 'pushup' || test === 'dip') {
-    if (!fin(m.elbow)) return null;
-    const meta = EX_CONFIG[test].bottomElbow;
-    return Math.max(0, (ARRIBA_CODO - m.elbow) / (ARRIBA_CODO - meta));
-  }
-  if (test === 'squat') {
-    const c = EX_CONFIG.squat;
-    if (fin(m.hipKnee)) return Math.max(0, (m.hipKnee - ARRIBA_CADERA) / (-c.parallelTol - ARRIBA_CADERA));
-    if (fin(m.knee)) return Math.max(0, (ARRIBA_RODILLA - m.knee) / (ARRIBA_RODILLA - c.bottomKnee));
-  }
-  return null;
+  return llamar('recorrido.progreso', test ?? null, m, metas(test));
 }
 
 /** Guarda lo más profundo de la repetición en curso; se reinicia al volver arriba. */
 function crearMarca() {
-  let max = 0;
+  const o = crearObjeto('recorrido.marca');
   return {
     actualizar(p) {
-      if (p == null) return max;
-      if (p < 0.15 && max > 0.4) max = 0;   // volvió arriba: empieza otra repetición
-      if (p > max) max = p;
-      return max;
+      const b = o.bufer(1);
+      b[0] = p == null ? NaN : +p;
+      return o.cuadro(1)[0];
     },
-    reset() { max = 0; },
+    reset() { o.llamar('reset'); },
+    soltar() { o.soltar(); },
   };
 }
 
