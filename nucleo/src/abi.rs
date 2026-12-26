@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{arbol, baremos, historial, nube, racha};
+use crate::{arbol, baremos, calidad, historial, nube, objetos, racha};
 
 /// Ejecuta una función del núcleo por su nombre. Pública para probarla sin WASM.
 pub fn despachar(nombre: &str, args: &[Value]) -> Result<Value, String> {
@@ -23,6 +23,8 @@ pub fn despachar(nombre: &str, args: &[Value]) -> Result<Value, String> {
                 Some(("historial", f)) => historial::despachar(f, &leer),
                 Some(("baremos", f)) => baremos::despachar(f, &leer),
                 Some(("nube", f)) => nube::despachar(f, &leer),
+                Some(("calidad", f)) => calidad::despachar(f, &leer),
+                Some(("obj", f)) => objetos::despachar(f, args),
                 _ => None,
             };
             r.unwrap_or_else(|| Err(format!("función desconocida: {nombre}")))
@@ -69,6 +71,37 @@ pub unsafe extern "C" fn llamar(np: *const u8, nl: usize, ap: *const u8, al: usi
     salida.shrink_to_fit();
     let (p, l) = (salida.as_mut_ptr(), salida.len());
     std::mem::forget(salida);
+    ((p as u64) << 32) | l as u64
+}
+
+/// Un cuadro en binario para el objeto `id`: el búfer (f64) se lee y se responde en el mismo lugar.
+/// Devuelve 0 si salió bien, 1 si falló (el mensaje queda para `ultimo_error`).
+///
+/// # Safety
+/// `p` debe apuntar a `n` f64 reservados con `reservar`.
+#[no_mangle]
+pub unsafe extern "C" fn cuadro(id: usize, p: *mut f64, n: usize) -> u32 {
+    let buf = std::slice::from_raw_parts_mut(p, n);
+    match objetos::con(id, |o| o.cuadro(buf)) {
+        Ok(()) => 0,
+        Err(e) => {
+            ULTIMO_ERROR.with_borrow_mut(|u| *u = e);
+            1
+        }
+    }
+}
+
+thread_local! {
+    static ULTIMO_ERROR: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// El mensaje del último `cuadro` que falló, como respuesta JSON de `llamar`.
+#[no_mangle]
+pub extern "C" fn ultimo_error() -> u64 {
+    let mut s = ULTIMO_ERROR.with_borrow(|u| json!({ "error": u }).to_string()).into_bytes();
+    s.shrink_to_fit();
+    let (p, l) = (s.as_mut_ptr(), s.len());
+    std::mem::forget(s);
     ((p as u64) << 32) | l as u64
 }
 

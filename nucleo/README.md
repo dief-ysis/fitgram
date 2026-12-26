@@ -36,6 +36,20 @@ de 286 KB: `opt-level = "z"`, `wasm-opt -Oz` (Binaryen, en `compilar.sh`), `bare
 sin espacios (`build.rs`), los decimales con `zmij` (el de serde_json) en vez de
 `core::fmt`, y no usar `to_lowercase` (traía tablas Unicode). Medir con `twiggy top`.
 
+## Objetos y cuadros (etapa 2)
+
+Lo que se arrastra cuadro a cuadro vive en el núcleo (`objetos.rs`). JS crea el
+objeto con `crearObjeto('calidad.temblor', opciones)` y recibe solo su número:
+- métodos con JSON: `o.llamar('nivel')`;
+- cada cuadro en binario: `o.bufer(n)` da un `Float64Array` dentro de la memoria
+  del núcleo, `o.cuadro(n)` lo procesa y deja la respuesta en el mismo búfer.
+
+Un punto va como `[presente, x, y, z, visibilidad]`. Medido: estabilizar + largos
++ temblor toman 82 µs por cuadro en Rust contra 444 µs en JS.
+
+El `.wasm` va aparte en `wasm/fitgram_nucleo.wasm` y `index.html` lo compila antes
+de cargar los módulos; el `?v=<hash>` evita que el service worker sirva uno viejo.
+
 ## Uso
 
 ```sh
@@ -59,6 +73,7 @@ No hace falta instalar Rust: corre en Docker (`rust:1-slim`).
 | racha | ✅ en Rust |
 | arbol, history | ✅ en Rust |
 | nube (combinar), norms | ✅ en Rust; las tablas en `nucleo/src/baremos.json` |
-| calidad, estabilizar, recorrido, exercises, orientation | pendiente: conteo y ángulos, por cuadro |
+| calidad, estabilizar | ✅ en Rust, como objetos que viven en el núcleo y cuadros en binario |
+| recorrido, exercises, orientation | pendiente: conteo y ángulos, por cuadro |
 | validation, game, synth | pendiente |
 | app, pantallas, camara, sonido, sensors, skeleton (dibujo) | se quedan en JS |

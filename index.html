@@ -834,7 +834,7 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 const __mods = {};
 // ---- núcleo en Rust ----
 try {
-  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=3b5ecf188bda');
+  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=7c98da6d7787');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   globalThis.__NUCLEO = await WebAssembly.compile(await r.arrayBuffer());
 } catch (e) {
@@ -901,7 +901,66 @@ function llamar(nombre, ...args) {
   return salida.ok;
 }
 
-return { llamar };
+/** Lee la respuesta JSON que dejó el núcleo en (puntero << 32 | largo) y la libera. */
+function respuesta(m, r) {
+  const p = Number(r >> 32n), l = Number(r & 0xffffffffn);
+  const salida = JSON.parse(dec.decode(new Uint8Array(m.memory.buffer, p, l)));
+  m.liberar(p, l);
+  return salida;
+}
+
+// Si JS olvida un objeto sin soltarlo, se suelta solo cuando el recolector lo reclama.
+const sueltos = typeof FinalizationRegistry === 'function'
+  ? new FinalizationRegistry(({ id, ptr, cap }) => { const m = modulo(); if (ptr) m.liberar(ptr, cap * 8); llamar('obj.soltar', id); })
+  : null;
+
+/**
+ * Un objeto que vive en el núcleo (un temblor, un estabilizador…). Lo que se
+ * arrastra cuadro a cuadro se queda adentro; JS solo guarda su número.
+ *   const o = crearObjeto('calidad.temblor', { ventana: 90 });
+ *   o.llamar('nivel');                     // métodos con JSON
+ *   const b = o.bufer(n); ...; o.cuadro(n); // un cuadro en binario (f64), respuesta en el mismo búfer
+ */
+function crearObjeto(tipo, opciones = {}) {
+  const id = llamar('obj.crear', tipo, opciones ?? {});
+  const estado = { id, ptr: 0, cap: 0 };
+  let vista = null;
+  const o = {
+    llamar: (metodo, ...args) => llamar('obj.llamar', id, metodo, ...args.map((a) => a ?? null)),
+    /** Un Float64Array de al menos `n` valores dentro de la memoria del núcleo. */
+    bufer(n) {
+      const m = modulo();
+      if (n > estado.cap) {
+        if (estado.ptr) m.liberar(estado.ptr, estado.cap * 8);
+        estado.cap = Math.max(n, estado.cap * 2, 64);
+        estado.ptr = m.reservar(estado.cap * 8);
+        vista = null;
+      }
+      // La memoria puede crecer y dejar vieja la vista: se rehace si hace falta.
+      if (!vista || vista.buffer !== m.memory.buffer) vista = new Float64Array(m.memory.buffer, estado.ptr, estado.cap);
+      return vista;
+    },
+    /** Procesa los `n` primeros valores del búfer; la respuesta queda en el mismo búfer. */
+    cuadro(n) {
+      const m = modulo();
+      if (m.cuadro(id, estado.ptr, n) !== 0) {
+        const e = respuesta(m, m.ultimo_error());
+        throw new Error(`núcleo: ${e.error}`);
+      }
+      return o.bufer(n);
+    },
+    soltar() {
+      sueltos?.unregister(o);
+      if (estado.ptr) modulo().liberar(estado.ptr, estado.cap * 8);
+      estado.ptr = 0;
+      llamar('obj.soltar', id);
+    },
+  };
+  sueltos?.register(o, estado, o);
+  return o;
+}
+
+return { llamar, crearObjeto };
 })();
 // ---- arbol.mjs ----
 __mods["arbol"] = (() => {
@@ -1091,134 +1150,65 @@ __mods["calidad"] = (() => {
    generador mete ruido independiente en cada punto y cada cuadro, y el ruido
    de MediaPipe real está correlacionado. El estudio de validación los va a
    calibrar solo, porque cada medición queda guardada con su temblor.
+
+   Las constantes, los textos y el cálculo viven en el núcleo en Rust
+   (nucleo/src/calidad.rs). El temblor de cada cuadro pasa en binario.
    ==================================================================== */
 
+const { llamar, crearObjeto } = __mods["nucleo"];
+
+const K = llamar('calidad.constantes');
+const congelar = (o) => Object.freeze(o);
+
 /** Los puntos que usan las tres pruebas: hombros, codos, muñecas, caderas, rodillas, tobillos. */
-const CLAVE = Object.freeze([11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]);
-
-/**
- * Umbrales provisorios, del barrido sintético (12 semillas x fps x ruido):
- *   hasta 0,025  conteo exacto en 12 de 12
- *   0,031        empieza a perder alguna
- *   0,037        pierde en la mitad de los casos
- *   0,046        pierde casi siempre
- *   0,061        catastrófico: llega a contar cero
- * Se avisa antes de que empiece a perder, no después.
- */
-const UMBRAL = Object.freeze({ dudoso: 0.030, malo: 0.045 });
-
-/** Cuántos cuadros hacen falta antes de decir algo. Menos que esto no es una medición. */
-const MIN_MUESTRAS = 12;
-
-/**
- * Lo que se dice sobre la imagen, antes y durante la prueba. Va al cartel
- * grande, que se lee a 2,5 m, y ese solo acepta hasta 44 caracteres (setPos):
- * más largo que eso no se vería, que es justo cuando hace falta.
- */
-const MENSAJE = Object.freeze({
-  // Solo se avisa en vivo el nivel 'malo'. El 'dudoso' se marca en el
-  // resultado y nada más: los umbrales son provisorios y un aviso que salta
-  // de más deja de leerse.
-  malo: 'No te veo estable: más luz y ropa ajustada',
-});
-const MAX_MENSAJE = 44;
-
+const CLAVE = congelar(K.CLAVE);
+/** Umbrales provisorios, del barrido sintético. Se avisa antes de que el conteo empiece a perder. */
+const UMBRAL = congelar(K.UMBRAL);
+/** Cuántos cuadros hacen falta antes de decir algo. */
+const MIN_MUESTRAS = K.MIN_MUESTRAS;
+/** Lo que se dice sobre la imagen (cartel grande, hasta MAX_MENSAJE caracteres). Solo el nivel 'malo'. */
+const MENSAJE = congelar(K.MENSAJE);
+const MAX_MENSAJE = K.MAX_MENSAJE;
 /** Lo que se dice en el resultado, donde hay espacio para explicar. */
-const RESULTADO = Object.freeze({
-  dudoso: 'La detección tuvo algo de temblor durante la prueba. El conteo puede quedarse corto en una repetición o dos.',
-  malo: 'La detección estuvo inestable durante toda la prueba, y con ese nivel de temblor el conteo se queda corto. Conviene repetirla con más luz, ropa ajustada y el teléfono apoyado y quieto.',
-});
+const RESULTADO = congelar(K.RESULTADO);
+/** Segundos sin ver a partir de los cuales conviene decirlo. */
+const SIN_VER_MIN = K.SIN_VER_MIN;
 
-/**
- * Segundos sin ver a partir de los cuales conviene decirlo.
- * Medido: una interrupción de 0,3 s no cuesta ninguna repetición; de 0,8 s en
- * adelante se pierden una a tres de quince, y la prueba termina como si nada.
- */
-const SIN_VER_MIN = 0.5;
+const nan = (x) => (x == null ? NaN : x);
 
-/**
- * Qué decir sobre el tiempo en que la app no estuvo mirando.
- *
- * Son tres situaciones distintas y decirlas igual sería mentir en dos de ellas:
- *
- *   - La prueba se cortó por eso (`not_visible`): el número es hasta donde
- *     alcanzó a ver, no lo que la persona hizo.
- *   - Flexiones y sentadillas, corte corto: las repeticiones de ese rato no se
- *     contaron, así que el número puede quedarse corto.
- *   - Plancha, corte corto: al revés, el reloj sigue corriendo a propósito, así
- *     que esos segundos se contaron sin poder comprobar la posición.
- */
-function sinVerTexto(test, segundos, termino = null) {
-  if (!Number.isFinite(segundos) || segundos < SIN_VER_MIN) return null;
-  const s = String(Math.round(segundos * 10) / 10).replace('.', ',');
-  const cabeza = `Durante ${s} s no te vi: alguien pasó por delante, se cortó la imagen o la cámara se quedó pegada.`;
-  if (termino === 'not_visible') {
-    return `${cabeza} La prueba se cortó ahí, así que el número es lo que alcancé a ver y no lo que hiciste. Conviene repetirla.`;
-  }
-  return test === 'plank'
-    ? `${cabeza} El reloj siguió corriendo, así que esos segundos se contaron sin poder comprobar la posición.`
-    : `${cabeza} Las repeticiones de ese rato no se contaron, así que el número puede quedarse corto.`;
-}
-
-function nivelDe(temblor) {
-  if (!Number.isFinite(temblor)) return null;
-  if (temblor >= UMBRAL.malo) return 'malo';
-  if (temblor >= UMBRAL.dudoso) return 'dudoso';
-  return 'bien';
-}
-
-const mediana = (xs) => {
-  if (!xs.length) return NaN;
-  const a = xs.slice().sort((x, y) => x - y);
-  const m = a.length >> 1;
-  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
-};
-
+/** Qué decir sobre el tiempo en que la app no estuvo mirando (o null si fue poco). */
+const sinVerTexto = (test, segundos, termino = null) => llamar('calidad.sinVerTexto', test ?? null, Number.isFinite(segundos) ? segundos : null, termino ?? null);
+const nivelDe = (temblor) => llamar('calidad.nivelDe', Number.isFinite(temblor) ? temblor : null);
 /** El temblor de un cuadro, dados los dos anteriores. NaN si falta algún punto. */
-function temblorCuadro(a, b, c) {
-  if (!a || !b || !c) return NaN;
-  let suma = 0, n = 0;
-  for (const k of CLAVE) {
-    const pa = a[k], pb = b[k], pc = c[k];
-    if (!pa || !pb || !pc) continue;
-    const dx = pc.x - 2 * pb.x + pa.x;
-    const dy = pc.y - 2 * pb.y + pa.y;
-    if (!Number.isFinite(dx) || !Number.isFinite(dy)) continue;
-    suma += Math.hypot(dx, dy); n++;
-  }
-  return n ? suma / n : NaN;
-}
+const temblorCuadro = (a, b, c) => nan(llamar('calidad.temblorCuadro', a ?? null, b ?? null, c ?? null));
+const mediana = (xs) => nan(llamar('calidad.mediana', xs));
 
 /**
- * Sigue el temblor a lo largo de una corrida.
- * `ventana` son los cuadros recientes que miran `nivel()` y `temblor()`; aparte
- * se guarda el peor tramo y la mediana de toda la corrida para el resultado.
+ * Sigue el temblor a lo largo de una corrida. `ventana` son los cuadros recientes
+ * que miran `nivel()` y `temblor()`; aparte se guarda toda la corrida para el resultado.
  */
 function createJitterTracker({ ventana = 90 } = {}) {
-  let prev2 = null, prev1 = null;
-  let recientes = [];
-  let todos = [];
+  const o = crearObjeto('calidad.temblor', { ventana });
   return {
-    reset() { prev2 = prev1 = null; recientes = []; todos = []; },
+    reset() { o.llamar('reset'); },
     /** `lm` son los puntos SIN suavizar: suavizados ya no tienen el temblor que se busca. */
     push(lm) {
       if (!Array.isArray(lm)) return;
-      const v = temblorCuadro(prev2, prev1, lm);
-      prev2 = prev1; prev1 = lm;
-      if (!Number.isFinite(v)) return;
-      recientes.push(v);
-      if (recientes.length > ventana) recientes.shift();
-      todos.push(v);
+      const b = o.bufer(1 + 2 * lm.length);
+      b[0] = lm.length;
+      for (let i = 0; i < lm.length; i++) {
+        const p = lm[i];
+        b[1 + 2 * i] = p ? +p.x : NaN;
+        b[2 + 2 * i] = p ? +p.y : NaN;
+      }
+      o.cuadro(1 + 2 * lm.length);
     },
     /** Temblor de los cuadros recientes, para avisar en vivo. */
-    temblor() { return recientes.length >= MIN_MUESTRAS ? mediana(recientes) : NaN; },
-    nivel() { return recientes.length >= MIN_MUESTRAS ? nivelDe(mediana(recientes)) : null; },
+    temblor() { return nan(o.llamar('temblor')); },
+    nivel() { return o.llamar('nivel'); },
     /** Resumen de toda la corrida, para guardar con el resultado. */
-    resumen() {
-      if (todos.length < MIN_MUESTRAS) return null;
-      const med = mediana(todos);
-      return { temblor: Math.round(med * 1e4) / 1e4, nivel: nivelDe(med), cuadros: todos.length };
-    },
+    resumen() { return o.llamar('resumen'); },
+    soltar() { o.soltar(); },
   };
 }
 
@@ -1509,7 +1499,12 @@ __mods["estabilizar"] = (() => {
    animación 3D que se guarda). El conteo no pasa por aquí: los analizadores
    tienen sus propias reglas para lo que no se ve, y la huella de las reglas
    no cambia.
+
+   La lógica vive en el núcleo en Rust (nucleo/src/estabilizar.rs); aquí se
+   pasan los puntos en binario y se arman los objetos de vuelta.
    ==================================================================== */
+
+const { crearObjeto } = __mods["nucleo"];
 
 const ESTAB_CONFIG = Object.freeze({
   visMin: 0.5,        // bajo esta visibilidad el punto se considera "no visto"
@@ -1517,20 +1512,17 @@ const ESTAB_CONFIG = Object.freeze({
   visSostenido: 0.45, // visibilidad con que se dibuja el punto sostenido (tenue, para que se note que no se ve)
 });
 
-const CADERAS = [23, 24];
-const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+const P = 5; // [presente, x, y, z, visibilidad] por punto
+const num = (v) => (typeof v === 'number' ? v : NaN);
 const visDe = (p) => (p ? (p.visibility ?? p.v ?? 1) : 0);
 
-/** Centro de caderas de una lista de puntos, o null si no se ven. */
-function centro(pts) {
-  if (!Array.isArray(pts)) return null;
-  const vis = CADERAS.map((i) => pts[i]).filter((p) => p && visDe(p) >= ESTAB_CONFIG.visMin && fin(p.x) && fin(p.y));
-  if (!vis.length) return null;
-  return {
-    x: vis.reduce((a, p) => a + p.x, 0) / vis.length,
-    y: vis.reduce((a, p) => a + p.y, 0) / vis.length,
-    z: vis.every((p) => fin(p.z)) ? vis.reduce((a, p) => a + p.z, 0) / vis.length : 0,
-  };
+/** Escribe una lista de puntos en el búfer desde `ini`. `zFn` decide cómo va z. */
+function poner(b, ini, pts, zFn) {
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], k = ini + i * P;
+    if (!p) { b[k] = 0; b[k + 1] = b[k + 2] = b[k + 3] = b[k + 4] = NaN; continue; }
+    b[k] = 1; b[k + 1] = num(p.x); b[k + 2] = num(p.y); b[k + 3] = zFn(p); b[k + 4] = Number(visDe(p));
+  }
 }
 
 /**
@@ -1538,107 +1530,61 @@ function centro(pts) {
  * @returns {{aplicar: (frame: object) => object, reiniciar: () => void}}
  */
 function crearEstabilizador(cfg = ESTAB_CONFIG) {
-  let memoria = { lm: [], world: [] }, ultimoT = -Infinity;
-  const reiniciar = () => { memoria = { lm: [], world: [] }; ultimoT = -Infinity; };
-
-  /** Una lista de puntos: guarda los que se ven bien y sostiene los que no, relativo al centro de caderas. */
-  const capa = (pts, mem, t) => {
-    if (!Array.isArray(pts)) return pts;
-    const c = centro(pts);
-    return pts.map((p, i) => {
-      if (!p) return p;
-      if (visDe(p) >= cfg.visMin && fin(p.x) && fin(p.y)) {
-        if (c) mem[i] = { dx: p.x - c.x, dy: p.y - c.y, dz: fin(p.z) ? p.z - c.z : 0, t };
-        return p;
-      }
-      const m = mem[i];
-      if (!m || !c || t - m.t > cfg.holdMs) return p;   // nunca se vio, no hay cadera, o pasó mucho rato: no se inventa
-      const q = { ...p, x: c.x + m.dx, y: c.y + m.dy, z: c.z + m.dz };
-      if ('visibility' in p || !('v' in p)) q.visibility = Math.max(visDe(p), cfg.visSostenido);
-      else q.v = Math.max(visDe(p), cfg.visSostenido);
-      return q;
-    });
-  };
-
+  const o = crearObjeto('estabilizar.estabilizador', cfg);
+  const z = (p) => num(p.z);
+  /** Arma la capa de vuelta: los puntos sostenidos son copias con la posición guardada. */
+  const sacar = (b, ini, pts) => pts.map((p, i) => {
+    const k = ini + i * P;
+    if (b[k] !== 2) return p;
+    const q = { ...p, x: b[k + 1], y: b[k + 2], z: b[k + 3] };
+    if ('visibility' in p || !('v' in p)) q.visibility = b[k + 4];
+    else q.v = b[k + 4];
+    return q;
+  });
   return {
     aplicar(frame) {
       if (!frame) return frame;
-      const t = fin(frame.t) ? frame.t : ultimoT;
-      if (t < ultimoT) reiniciar();
-      ultimoT = t;
-      return { ...frame, lm: capa(frame.lm, memoria.lm, t), world: capa(frame.world, memoria.world, t) };
+      const lm = Array.isArray(frame.lm) ? frame.lm : null, w = Array.isArray(frame.world) ? frame.world : null;
+      const nl = lm ? lm.length : 0, nw = w ? w.length : 0, n = 3 + (nl + nw) * P;
+      const b = o.bufer(n);
+      b[0] = typeof frame.t === 'number' && Number.isFinite(frame.t) ? frame.t : NaN;
+      b[1] = lm ? nl : -1; b[2] = w ? nw : -1;
+      if (lm) poner(b, 3, lm, z);
+      if (w) poner(b, 3 + nl * P, w, z);
+      const r = o.cuadro(n);
+      return { ...frame, lm: lm ? sacar(r, 3, lm) : frame.lm, world: w ? sacar(r, 3 + nl * P, w) : frame.world };
     },
-    reiniciar,
+    reiniciar() { o.llamar('reiniciar'); },
+    soltar() { o.soltar(); },
   };
 }
-
-/* --------------------------------------------------------------------
-   Largos de hueso fijos en el 3D (29-nov-2026). En los esqueletos exportados
-   de las pruebas del 25 y 26-nov, el mismo hueso cambiaba de largo entre un 10
-   y un 27 % (un antebrazo de 6 cm en un cuadro y de 30 en otro), y por eso la
-   vista 3D se deformaba. Un cuerpo no cambia de largo: se aprende el largo de
-   cada hueso de la persona (mediana de los cuadros en que se ve, promediando
-   izquierda y derecha) y se rehace el esqueleto desde la pelvis conservando la
-   DIRECCIÓN de cada hueso. Los ángulos no cambian (dependen solo de las
-   direcciones), así que tampoco cambia lo que se mediría con ellos.
-   -------------------------------------------------------------------- */
-
-/** Huesos H36M en orden desde la raíz: [padre, hijo]. */
-const HUESOS = Object.freeze([
-  [0, 1], [1, 2], [2, 3], [0, 4], [4, 5], [5, 6],
-  [0, 7], [7, 8], [8, 9], [9, 10], [8, 11], [11, 12], [12, 13], [8, 14], [14, 15], [15, 16],
-]);
-/** Pares izquierda/derecha (índices en HUESOS) que deben medir lo mismo. */
-const PARES = Object.freeze([[0, 3], [1, 4], [2, 5], [10, 13], [11, 14], [12, 15]]);
 
 const LARGOS_CONFIG = Object.freeze({ visMin: 0.5, ventana: 150, minMuestras: 8 });
 
 /**
+ * Largos de hueso fijos en el 3D (29-nov-2026): se aprende la mediana de cada hueso
+ * y se rehace el esqueleto desde la pelvis conservando la dirección de cada hueso.
  * @returns {{aplicar: (pts: Array<{x,y,z,v}>) => Array<{x,y,z,v}>, largos: () => Array<number|null>, reiniciar: () => void}}
  */
 function crearLargosFijos(cfg = LARGOS_CONFIG) {
-  let muestras = HUESOS.map(() => []);
-  const reiniciar = () => { muestras = HUESOS.map(() => []); };
-  const largo = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
-  const bien = (p) => p && fin(p.x) && fin(p.y) && visDe(p) >= cfg.visMin;
-  const mediana = (xs) => { const a = xs.slice().sort((p, q) => p - q), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
-
-  const largos = () => {
-    const med = muestras.map((xs) => (xs.length >= cfg.minMuestras ? mediana(xs) : null));
-    const out = med.slice();
-    for (const [i, j] of PARES) {
-      if (med[i] != null && med[j] != null) out[i] = out[j] = (med[i] + med[j]) / 2;
-      else if (med[i] != null) out[j] = med[i];
-      else if (med[j] != null) out[i] = med[j];
-    }
-    return out;
-  };
-
+  const o = crearObjeto('estabilizar.largos', cfg);
+  const z = (p) => num(p.z || 0);
   return {
     aplicar(pts) {
       if (!Array.isArray(pts) || pts.length < 17) return pts;
-      HUESOS.forEach(([a, b], k) => {
-        if (bien(pts[a]) && bien(pts[b])) {
-          const L = largo(pts[a], pts[b]);
-          if (L > 1e-4) { muestras[k].push(L); if (muestras[k].length > cfg.ventana) muestras[k].shift(); }
-        }
+      const n = 1 + pts.length * P, b = o.bufer(n);
+      b[0] = pts.length;
+      poner(b, 1, pts, z);
+      const r = o.cuadro(n);
+      return pts.map((p, i) => {
+        if (!p) return p;
+        const k = 1 + i * P;
+        return r[k] === 2 ? { ...p, x: r[k + 1], y: r[k + 2], z: r[k + 3] } : { ...p };
       });
-      const Ls = largos();
-      const out = pts.map((p) => (p ? { ...p } : p));
-      HUESOS.forEach(([a, b], k) => {
-        const L = Ls[k], pa = pts[a], pb = pts[b];
-        if (L == null || !pa || !pb || ![pa.x, pa.y, pb.x, pb.y].every(fin)) return;
-        const dx = pb.x - pa.x, dy = pb.y - pa.y, dz = (pb.z || 0) - (pa.z || 0), n = Math.hypot(dx, dy, dz);
-        if (!(n > 1e-6)) return;
-        // El hijo cuelga del padre YA corregido, con la dirección original y el largo aprendido.
-        out[b].x = out[a].x + (dx / n) * L;
-        out[b].y = out[a].y + (dy / n) * L;
-        out[b].z = (out[a].z || 0) + (dz / n) * L;
-      });
-      return out;
     },
-    largos,
-    reiniciar,
+    largos() { return o.llamar('largos'); },
+    reiniciar() { o.llamar('reiniciar'); },
+    soltar() { o.soltar(); },
   };
 }
 

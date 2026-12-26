@@ -9,7 +9,10 @@
 pub mod abi;
 pub mod arbol;
 pub mod baremos;
+pub mod calidad;
+pub mod estabilizar;
 pub mod historial;
 pub mod js;
 pub mod nube;
+pub mod objetos;
 pub mod racha;
