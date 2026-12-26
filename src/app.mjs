@@ -1388,6 +1388,7 @@ const Runner = {
       S.history = Hist.pushResult(S.history, this.test, result, TODAS);
       S.results = Hist.latestMap(S.history, TODAS);
       saveStore();
+      pedirSync();
     }
     S.last = { test: this.test, result, rec: this.rec, demo: this.mode === 'demo', video: null };
     const ultimo = S.last;
@@ -2334,6 +2335,8 @@ function avisarErrorSuelto(origen, e) {
 /* ------------------------------------------------------------------ cuenta (backend en Go, opcional) */
 
 const CLAVE_CUENTA = 'fitgram-cuenta-v1';
+/** El servidor de FitGram (en casa de David, publicado con Tailscale Funnel). */
+const SERVIDOR = 'https://fitgram-server.tail913f2e.ts.net';
 function leerCuenta() {
   try { return JSON.parse(localStorage.getItem(CLAVE_CUENTA) || 'null') || {}; } catch { return {}; }
 }
@@ -2343,7 +2346,7 @@ function guardarCuenta(c) {
 
 function renderCuenta(msg, mal) {
   const c = leerCuenta();
-  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || '';
+  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || SERVIDOR;
   const dentro = !!c.token;
   $('cuenta-form').hidden = dentro;
   $('cuenta-activa').hidden = !dentro;
@@ -2352,7 +2355,16 @@ function renderCuenta(msg, mal) {
   e.textContent = msg || (dentro ? `Sesión iniciada como ${c.apodo}.${c.sincronizado ? ` Última sincronización: ${new Date(c.sincronizado).toLocaleString('es-CL')}` : ''}` : '');
 }
 
+let syncPendiente = null;
+/** Sincroniza unos segundos después del último cambio, para juntar varios en un envío. */
+function pedirSync() {
+  if (!leerCuenta().token) return;
+  clearTimeout(syncPendiente);
+  syncPendiente = setTimeout(() => sincronizarCuenta(), 3000);
+}
+
 async function sincronizarCuenta() {
+  clearTimeout(syncPendiente);
   const c = leerCuenta();
   if (!c.token || !c.servidor) return;
   if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
@@ -2376,7 +2388,7 @@ async function sincronizarCuenta() {
 }
 
 async function entrarCuenta(crear) {
-  const servidor = $('cuenta-servidor').value.trim();
+  const servidor = $('cuenta-servidor').value.trim() || SERVIDOR;
   const apodo = $('cuenta-apodo').value.trim();
   const clave = $('cuenta-clave').value;
   if (!/^https?:\/\//.test(servidor)) { renderCuenta('Escribe la dirección del servidor (https://…).', true); return; }
@@ -2401,12 +2413,15 @@ function bindCuenta() {
     renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
   });
   renderCuenta();
+  // Al abrir la app trae lo que haya en el servidor; al salir de ella, sube lo pendiente.
+  if (navigator.onLine !== false) sincronizarCuenta();
+  document.addEventListener('visibilitychange', () => { if (document.hidden && syncPendiente) sincronizarCuenta(); });
 }
 
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
-  conectarArbol({ show, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); } });
+  conectarArbol({ show, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); }, alCambiar: () => pedirSync() });
   conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
   Voice.init();
   bind();

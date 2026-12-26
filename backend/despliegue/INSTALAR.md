@@ -44,3 +44,20 @@ ssh USUARIO@fitgram-server 'sudo install -m 755 /tmp/fitgram-api /usr/local/bin/
 ```bash
 sudo sqlite3 /var/lib/fitgram/fitgram.db ".backup '/var/lib/fitgram/respaldo-$(date +%F).db'"
 ```
+
+## Respaldo diario
+
+Copia la base todos los días a las 4:00 en `/var/backups/fitgram/` y deja las últimas 14.
+`VACUUM INTO` hace una copia consistente aunque la API esté escribiendo.
+
+```sh
+sudo apt install -y sqlite3
+sudo cp fitgram-respaldo.service fitgram-respaldo.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now fitgram-respaldo.timer
+sudo systemctl start fitgram-respaldo.service   # primera copia, para probar
+ls -l /var/backups/fitgram/
+```
+
+Para restaurar: `sudo systemctl stop fitgram-api`, copiar el respaldo sobre
+`/var/lib/fitgram/fitgram.db` (dueño `fitgram`), y `sudo systemctl start fitgram-api`.
