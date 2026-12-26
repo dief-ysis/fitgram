@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{arbol, historial, racha};
+use crate::{arbol, baremos, historial, nube, racha};
 
 /// Ejecuta una función del núcleo por su nombre. Pública para probarla sin WASM.
 pub fn despachar(nombre: &str, args: &[Value]) -> Result<Value, String> {
@@ -21,6 +21,8 @@ pub fn despachar(nombre: &str, args: &[Value]) -> Result<Value, String> {
             let r = match nombre.split_once('.') {
                 Some(("arbol", f)) => arbol::despachar(f, &leer),
                 Some(("historial", f)) => historial::despachar(f, &leer),
+                Some(("baremos", f)) => baremos::despachar(f, &leer),
+                Some(("nube", f)) => nube::despachar(f, &leer),
                 _ => None,
             };
             r.unwrap_or_else(|| Err(format!("función desconocida: {nombre}")))

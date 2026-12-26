@@ -51,7 +51,7 @@ No hace falta instalar Rust: corre en Docker (`rust:1-slim`).
 |---|---|
 | racha | ✅ en Rust |
 | arbol, history | ✅ en Rust |
-| nube (combinar), norms | pendiente: lógica pura, siguen primero |
+| nube (combinar), norms | ✅ en Rust; las tablas en `nucleo/src/baremos.json` |
 | calidad, estabilizar, recorrido, exercises, orientation | pendiente: conteo y ángulos, por cuadro |
 | validation, game, synth | pendiente |
 | app, pantallas, camara, sonido, sensors, skeleton (dibujo) | se quedan en JS |

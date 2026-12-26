@@ -8,6 +8,8 @@
 
 pub mod abi;
 pub mod arbol;
+pub mod baremos;
 pub mod historial;
 pub mod js;
+pub mod nube;
 pub mod racha;

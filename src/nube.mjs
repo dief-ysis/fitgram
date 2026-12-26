@@ -10,32 +10,18 @@
    sin red: `node --test test/nube.test.mjs`.
    ==================================================================== */
 
-import * as Hist from './history.mjs';
+import { llamar } from './nucleo.mjs';
+
+// Juntar y combinar viven en el núcleo en Rust (nucleo/src/nube.rs).
 
 /** Junta dos historiales: une las series de cada prueba sin repetir resultados de la misma fecha. */
-function juntarHistorial(a, b, order) {
-  const h = Hist.emptyHistory(order);
-  for (const t of order) {
-    const porFecha = new Map();
-    for (const r of [...((a && a[t]) || []), ...((b && b[t]) || [])]) {
-      if (r && r.date && !porFecha.has(r.date)) porFecha.set(r.date, r);
-    }
-    h[t] = [...porFecha.values()];
-  }
-  return Hist.trim(h, order);
-}
+const juntarHistorial = (a, b, order) => llamar('nube.juntarHistorial', a ?? null, b ?? null, order);
 
 /**
  * Combina lo del teléfono con lo del servidor. Nada se pierde: historial y
  * árbol se unen; del perfil manda el del teléfono si tiene datos.
  */
-function combinar(local, remoto, order) {
-  const r = remoto && typeof remoto === 'object' ? remoto : {};
-  const lp = local.profile || {}, rp = r.profile || {};
-  const profile = lp.age && lp.sex ? lp : (rp.age && rp.sex ? rp : lp);
-  const arbol = [...new Set([...(local.arbol || []), ...(Array.isArray(r.arbol) ? r.arbol : [])])];
-  return { profile, history: juntarHistorial(local.history, r.history, order), arbol };
-}
+const combinar = (local, remoto, order) => llamar('nube.combinar', { ...local, arbol: local?.arbol ? [...local.arbol] : [] }, remoto ?? null, order);
 
 /** Cliente HTTP mínimo. `base` es la URL del servidor, sin la barra final. */
 function crearCliente(base, fetchFn = (...a) => fetch(...a)) {

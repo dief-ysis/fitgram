@@ -37,7 +37,12 @@ function llamar(nombre, ...args) {
   const p = Number(r >> 32n), l = Number(r & 0xffffffffn);
   const salida = JSON.parse(dec.decode(new Uint8Array(m.memory.buffer, p, l)));
   m.liberar(np, nl); m.liberar(ap, al); m.liberar(p, l);
-  if ('error' in salida) throw new Error(`núcleo: ${salida.error}`);
+  if ('error' in salida) {
+    // Rust marca el tipo de error que lanzaría JS: «RangeError: …», «TypeError: …».
+    const m = /^(RangeError|TypeError): (.*)$/s.exec(salida.error);
+    if (m) throw new (m[1] === 'RangeError' ? RangeError : TypeError)(m[2]);
+    throw new Error(`núcleo: ${salida.error}`);
+  }
   return salida.ok;
 }
 
