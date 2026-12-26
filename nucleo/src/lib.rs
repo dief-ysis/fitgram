@@ -11,6 +11,7 @@ pub mod abi;
 pub mod arbol;
 pub mod baremos;
 pub mod calidad;
+pub mod ejercicios;
 pub mod estabilizar;
 pub mod historial;
 pub mod js;

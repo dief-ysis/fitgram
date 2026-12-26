@@ -76,6 +76,6 @@ No hace falta instalar Rust: corre en Docker (`rust:1-slim`).
 | nube (combinar), norms | ✅ en Rust; las tablas en `nucleo/src/baremos.json` |
 | calidad, estabilizar | ✅ en Rust, como objetos que viven en el núcleo y cuadros en binario |
 | recorrido, orientation | ✅ en Rust (orientation: 101.650 comparaciones con el JS anterior, diferencia ≤ 1e-10) |
-| exercises (conteo) | pendiente; al pasarlo cambia la huella de las reglas (decidido: huella nueva, 26-dic-2026) |
+| exercises (conteo) | ✅ en Rust: 240 sesiones sintéticas idénticas bit a bit al JS anterior. La huella del código sale de `src/ejercicios.rs` (build.rs), así que cambió (decidido el 26-dic-2026: aún no hay producción) |
 | validation, game, synth | pendiente |
 | app, pantallas, camara, sonido, sensors, skeleton (dibujo) | se quedan en JS |

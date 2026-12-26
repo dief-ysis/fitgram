@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{arbol, baremos, calidad, historial, nube, objetos, orientacion, racha, recorrido};
+use crate::{arbol, baremos, calidad, ejercicios, historial, nube, objetos, orientacion, racha, recorrido};
 
 /// Ejecuta una función del núcleo por su nombre. Pública para probarla sin WASM.
 pub fn despachar(nombre: &str, args: &[Value]) -> Result<Value, String> {
@@ -24,6 +24,7 @@ pub fn despachar(nombre: &str, args: &[Value]) -> Result<Value, String> {
                 Some(("baremos", f)) => baremos::despachar(f, &leer),
                 Some(("nube", f)) => nube::despachar(f, &leer),
                 Some(("calidad", f)) => calidad::despachar(f, &leer),
+                Some(("ejercicios", f)) => ejercicios::despachar(f, &leer),
                 Some(("orientacion", f)) => orientacion::despachar(f, &leer),
                 Some(("recorrido", f)) => recorrido::despachar(f, &leer),
                 Some(("obj", f)) => objetos::despachar(f, args),
