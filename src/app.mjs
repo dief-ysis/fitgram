@@ -15,7 +15,7 @@ import { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt,
 import { Sensors } from './sensors.mjs';
 import { esqueletoParaCompartir, visor3dHtml, elegirFormatoVideo, nombreArchivo } from './compartir.mjs';
 import { esErrorDeCamara, cameraErrorMessage } from './camara-errores.mjs';
-import { URLS, Engine } from './motor.mjs';
+import { URLS, Engine, pausaEntreDetecciones } from './motor.mjs';
 import { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT } from './pruebas.mjs';
 import { $, esc, num, mmss, deg, clamp, sexLabel } from './utiles.mjs';
 import { Voice, Sound, WakeLock } from './sonido.mjs';
@@ -328,7 +328,7 @@ const Runner = {
   mode: null, test: null, stream: null, videoUrl: null, raf: 0, vfc: 0, running: false,
   phase: 'idle', analyzer: null, smoother: null, lifter: null, view: null,
   st: null, frame: null, rec: [], lastRecT: -1e9, countdownEnd: 0, armOkSince: null, startT: 0,
-  demo: null, demoT0: 0, videoOffset: 0, detectMs: [], jitter: null, avisoCalidad: 0, resizeObs: null, lastCueMsg: '', lastCueAt: 0, lastCount: 0,
+  demo: null, demoT0: 0, videoOffset: 0, detectMs: [], ultimaDeteccion: -Infinity, jitter: null, avisoCalidad: 0, resizeObs: null, lastCueMsg: '', lastCueAt: 0, lastCount: 0,
 
   async open(test, mode, file) {
     this.teardown();
@@ -885,6 +885,9 @@ const Runner = {
       const v = $('video');
       if (!(v.readyState >= 2 && v.videoWidth)) return;
       const t = performance.now();
+      // Teléfono lento: deja un respiro entre detecciones para que la página no se trabe (ver pausaEntreDetecciones).
+      if (t - this.ultimaDeteccion < pausaEntreDetecciones(this.detectMs)) return;
+      this.ultimaDeteccion = t;
       frame = Engine.detect(v, t, v.videoWidth / v.videoHeight);
       this.noteDetect(performance.now() - t);
       if (Engine.errorCount > 90) { this.running = false; this.fail(new Error('El detector de pose dejó de responder. Cierra la prueba y vuelve a abrirla.')); return; }

@@ -1240,10 +1240,11 @@ async function openCameraStream(facing) {
   if (!md?.getUserMedia) throw new Error('getUserMedia no disponible');
   return md.getUserMedia({
     audio: false,
-    // En teléfonos, 960x540: MediaPipe igual achica la imagen para detectar, y subir menos píxeles por cuadro ayuda en
-    // los que van lentos. Tablets y computadores siguen en 1280x720 (27-nov).
+    // En teléfonos, 640x360: MediaPipe igual achica la imagen a 256x256 para detectar, así que más píxeles solo
+    // cuestan copiarlos a la GPU en cada cuadro, y eso pesa en los teléfonos viejos (26-dic; antes 960x540).
+    // Tablets y computadores siguen en 1280x720 (27-nov).
     video: esTelefono()
-      ? { facingMode: facing, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } }
+      ? { facingMode: facing, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } }
       : { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
   });
 }
@@ -2919,7 +2920,25 @@ const Engine = {
   },
 };
 
-return { CFG, MP_VERSION, URLS, fetchBytes, fetchModel, Engine };
+/**
+ * Cuánto esperar entre una detección y la siguiente en vivo (26-dic-2026, teléfonos viejos).
+ *
+ * La detección corre en el hilo de la página: si tarda 60 ms y se pide en cada cuadro, el hilo queda ocupado
+ * todo el tiempo y la pantalla se traba (botones que no responden, video a saltos). Cuando el promedio pasa de
+ * `lentoMs`, se deja un respiro de `respiro` veces lo que tarda (con 60 ms: una detección cada 66 ms, ~15 por
+ * segundo, y 6 ms libres para la página en cada vuelta). El respiro es chico a propósito: con menos cuadros, la
+ * mediana que suaviza cada ángulo junta menos muestras y el ruido pesa más. En las sesiones sintéticas, una cada
+ * 66 ms cuenta igual que en cada cuadro, pero una cada 75 ms ya deja pasar una flexión sin extender del todo.
+ * @param {number[]} ms lo que tardaron las últimas detecciones
+ * @returns {number} ms mínimos desde el inicio de la detección anterior (0 = en cada cuadro)
+ */
+function pausaEntreDetecciones(ms, { lentoMs = 40, respiro = 1.1, maxMs = 150, minMuestras = 10 } = {}) {
+  if (!Array.isArray(ms) || ms.length < minMuestras) return 0;
+  const prom = ms.reduce((a, b) => a + b, 0) / ms.length;
+  return prom > lentoMs ? Math.min(maxMs, prom * respiro) : 0;
+}
+
+return { CFG, MP_VERSION, URLS, fetchBytes, fetchModel, Engine, pausaEntreDetecciones };
 })();
 // ---- racha.mjs ----
 __mods["racha"] = (() => {
@@ -7470,7 +7489,7 @@ const { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt, 
 const { Sensors } = __mods["sensors"];
 const { esqueletoParaCompartir, visor3dHtml, elegirFormatoVideo, nombreArchivo } = __mods["compartir"];
 const { esErrorDeCamara, cameraErrorMessage } = __mods["camara-errores"];
-const { URLS, Engine } = __mods["motor"];
+const { URLS, Engine, pausaEntreDetecciones } = __mods["motor"];
 const { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT } = __mods["pruebas"];
 const { $, esc, num, mmss, deg, clamp, sexLabel } = __mods["utiles"];
 const { Voice, Sound, WakeLock } = __mods["sonido"];
@@ -7783,7 +7802,7 @@ const Runner = {
   mode: null, test: null, stream: null, videoUrl: null, raf: 0, vfc: 0, running: false,
   phase: 'idle', analyzer: null, smoother: null, lifter: null, view: null,
   st: null, frame: null, rec: [], lastRecT: -1e9, countdownEnd: 0, armOkSince: null, startT: 0,
-  demo: null, demoT0: 0, videoOffset: 0, detectMs: [], jitter: null, avisoCalidad: 0, resizeObs: null, lastCueMsg: '', lastCueAt: 0, lastCount: 0,
+  demo: null, demoT0: 0, videoOffset: 0, detectMs: [], ultimaDeteccion: -Infinity, jitter: null, avisoCalidad: 0, resizeObs: null, lastCueMsg: '', lastCueAt: 0, lastCount: 0,
 
   async open(test, mode, file) {
     this.teardown();
@@ -8340,6 +8359,9 @@ const Runner = {
       const v = $('video');
       if (!(v.readyState >= 2 && v.videoWidth)) return;
       const t = performance.now();
+      // Teléfono lento: deja un respiro entre detecciones para que la página no se trabe (ver pausaEntreDetecciones).
+      if (t - this.ultimaDeteccion < pausaEntreDetecciones(this.detectMs)) return;
+      this.ultimaDeteccion = t;
       frame = Engine.detect(v, t, v.videoWidth / v.videoHeight);
       this.noteDetect(performance.now() - t);
       if (Engine.errorCount > 90) { this.running = false; this.fail(new Error('El detector de pose dejó de responder. Cierra la prueba y vuelve a abrirla.')); return; }
