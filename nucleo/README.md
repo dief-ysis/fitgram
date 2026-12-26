@@ -17,6 +17,18 @@ src/<área>.mjs         mantiene su API de siempre y delega en llamar()
 Cada módulo JS conserva sus exportaciones, así el resto de la app no cambia y
 las pruebas de `test/` (las mismas de antes) confirman que Rust da lo mismo.
 
+`nucleo/src/js.rs` imita las reglas de JS que la lógica portada necesita
+(`Number()`, `String()`, `Date.parse`, `toFixed`, `Math.round`), para que los
+resultados salgan idénticos. Una diferencia conocida: una fecha con hora pero
+sin zona se toma como UTC (JS usaría la hora local); la app siempre guarda con `Z`.
+
+## Costo
+
+Cada llamada copia sus datos en JSON. Con un historial lleno (50 por prueba, con
+log) `latestMap` tarda ~3 ms y `pushResult` ~5 ms en un PC: sirve para pantallas,
+no para cada cuadro de la cámara. Si hiciera falta, el paso siguiente es que el
+historial viva dentro del núcleo y JS pase solo un identificador.
+
 ## Uso
 
 ```sh
@@ -38,7 +50,8 @@ No hace falta instalar Rust: corre en Docker (`rust:1-slim`).
 | Módulo JS | Estado |
 |---|---|
 | racha | ✅ en Rust |
-| arbol, nube (combinar), history, norms | pendiente: lógica pura, siguen primero |
+| arbol, history | ✅ en Rust |
+| nube (combinar), norms | pendiente: lógica pura, siguen primero |
 | calidad, estabilizar, recorrido, exercises, orientation | pendiente: conteo y ángulos, por cuadro |
 | validation, game, synth | pendiente |
 | app, pantallas, camara, sonido, sensors, skeleton (dibujo) | se quedan en JS |

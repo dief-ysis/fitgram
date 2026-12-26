@@ -8,7 +8,7 @@ description = "Lógica pura de FitGram, compilada a WebAssembly"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.release]
 opt-level = "z"

@@ -1,0 +1,295 @@
+//! Reglas de JavaScript que la lógica portada necesita imitar al pie de la letra:
+//! `Number(x)`, `String(x)`, verdad/falsedad, `Date.parse`, `toISOString`, `toFixed`.
+
+use serde_json::{Map, Value};
+
+/// `x?.k`: el campo si `x` es objeto, si no `null`.
+pub fn campo<'a>(v: &'a Value, k: &str) -> &'a Value {
+    v.get(k).unwrap_or(&Value::Null)
+}
+
+/// `x ?? otro`: `null` o ausente cuentan como vacío.
+pub fn es_nulo(v: &Value) -> bool {
+    v.is_null()
+}
+
+/// Verdad al estilo JS.
+pub fn verdadero(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+/// `Number(x)`. Un campo ausente llega como `null`; quien distinga usa `numero_opt`.
+pub fn numero(v: &Value) -> f64 {
+    match v {
+        Value::Null => 0.0,
+        Value::Bool(b) => f64::from(u8::from(*b)),
+        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
+        Value::String(s) => numero_texto(s),
+        Value::Array(a) => match a.len() {
+            0 => 0.0,
+            1 => numero_texto(&texto(&a[0])),
+            _ => f64::NAN,
+        },
+        Value::Object(_) => f64::NAN,
+    }
+}
+
+/// `Number(r[k])` distinguiendo el campo ausente (`undefined` → NaN) de `null` (→ 0).
+pub fn numero_campo(v: &Value, k: &str) -> f64 {
+    match v.get(k) {
+        None => f64::NAN,
+        Some(x) => numero(x),
+    }
+}
+
+fn numero_texto(s: &str) -> f64 {
+    let t = s.trim();
+    if t.is_empty() {
+        return 0.0;
+    }
+    let (signo, cuerpo) = match t.as_bytes()[0] {
+        b'-' => (-1.0, &t[1..]),
+        b'+' => (1.0, &t[1..]),
+        _ => (1.0, t),
+    };
+    if cuerpo == "Infinity" {
+        return signo * f64::INFINITY;
+    }
+    for (pre, base) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
+        if let Some(d) = t.strip_prefix(pre) {
+            return u64::from_str_radix(d, base).map_or(f64::NAN, |n| n as f64);
+        }
+    }
+    let valido = !cuerpo.is_empty()
+        && cuerpo.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'e' | b'E' | b'+' | b'-'))
+        && cuerpo.bytes().next().is_some_and(|c| c.is_ascii_digit() || c == b'.');
+    if !valido {
+        return f64::NAN;
+    }
+    cuerpo.parse::<f64>().map_or(f64::NAN, |x| signo * x)
+}
+
+/// Un número como lo escribe JS (`12`, `61.5`, `-4.5`).
+pub fn texto_numero(x: f64) -> String {
+    if x.is_nan() {
+        "NaN".into()
+    } else if x.is_infinite() {
+        if x > 0.0 { "Infinity".into() } else { "-Infinity".into() }
+    } else if x == 0.0 {
+        "0".into()
+    } else if x.fract() == 0.0 && x.abs() < 1e21 {
+        format!("{x:.0}")
+    } else {
+        format!("{x}")
+    }
+}
+
+/// `String(x)`.
+pub fn texto(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.as_i64().map_or_else(|| texto_numero(n.as_f64().unwrap_or(f64::NAN)), |i| i.to_string()),
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(|x| if x.is_null() { String::new() } else { texto(x) }).collect::<Vec<_>>().join(","),
+        Value::Object(_) => "[object Object]".into(),
+    }
+}
+
+/// Número JSON: entero si lo es (así se ve `12` y no `12.0`), si no decimal; NaN e infinito son `null`
+/// (igual que `JSON.stringify`).
+pub fn valor_numero(x: f64) -> Value {
+    if x.fract() == 0.0 && x.abs() < 9.007_199_254_740_992e15 {
+        Value::from(x as i64)
+    } else {
+        serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
+    }
+}
+
+/// `Math.round`: la mitad sube hacia +∞.
+pub fn redondear(x: f64) -> f64 {
+    let f = x.floor();
+    if x - f >= 0.5 { f + 1.0 } else { f }
+}
+
+/// `x.toFixed(f)`: con empate elige el número mayor, sobre el valor binario exacto.
+pub fn a_fijo(x: f64, f: usize) -> String {
+    let neg = x < 0.0;
+    let exacto = format!("{:.40}", x.abs());
+    let (ent, dec) = exacto.split_once('.').unwrap_or((&exacto, ""));
+    let mut digitos: Vec<u8> = ent.bytes().chain(dec.bytes().take(f)).map(|c| c - b'0').collect();
+    let resto = &dec[f.min(dec.len())..];
+    let sube = resto.as_bytes().first().is_some_and(|&c| c >= b'5');
+    if sube {
+        let mut i = digitos.len();
+        loop {
+            if i == 0 {
+                digitos.insert(0, 1);
+                break;
+            }
+            i -= 1;
+            if digitos[i] == 9 {
+                digitos[i] = 0;
+            } else {
+                digitos[i] += 1;
+                break;
+            }
+        }
+    }
+    let n_ent = digitos.len() - f;
+    let mut s: String = digitos[..n_ent].iter().map(|d| (b'0' + d) as char).collect();
+    if f > 0 {
+        s.push('.');
+        s.extend(digitos[n_ent..].iter().map(|d| (b'0' + d) as char));
+    }
+    let cero = digitos.iter().all(|&d| d == 0);
+    if neg && !cero { format!("-{s}") } else { s }
+}
+
+const DIA_MS: i64 = 86_400_000;
+
+/// Días desde 1970-01-01 para una fecha civil (H. Hinnant).
+pub fn dias_desde_epoca(a: i64, m: i64, d: i64) -> i64 {
+    let a = if m <= 2 { a - 1 } else { a };
+    let era = a.div_euclid(400);
+    let ae = a - era * 400;
+    let dda = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let dde = ae * 365 + ae / 4 - ae / 100 + dda;
+    era * 146_097 + dde - 719_468
+}
+
+fn civil_desde_dias(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// `Date.parse` para el formato ISO que guarda la app: `AAAA-MM-DD` y
+/// `AAAA-MM-DDTHH:MM[:SS[.sss]][Z|±HH:MM]`. Sin zona se toma como UTC
+/// (JS usaría la hora local, pero la app siempre guarda con `Z`). Otro texto: `None`.
+pub fn fecha_ms(v: &Value) -> Option<f64> {
+    let s = v.as_str()?;
+    let b = s.as_bytes();
+    let n = |i: usize, l: usize| -> Option<i64> {
+        let t = s.get(i..i + l)?;
+        t.bytes().all(|c| c.is_ascii_digit()).then(|| t.parse().ok())?
+    };
+    if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let (a, m, d) = (n(0, 4)?, n(5, 2)?, n(8, 2)?);
+    let largo_mes = [31, if (a % 4 == 0 && a % 100 != 0) || a % 400 == 0 { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if !(1..=12).contains(&m) || d < 1 || d > largo_mes[(m - 1) as usize] {
+        return None;
+    }
+    let mut ms = dias_desde_epoca(a, m, d) * DIA_MS;
+    if b.len() == 10 {
+        return Some(ms as f64);
+    }
+    if b[10] != b'T' || b.len() < 16 || b[13] != b':' {
+        return None;
+    }
+    let (h, mi) = (n(11, 2)?, n(14, 2)?);
+    let mut i = 16;
+    let mut seg = 0;
+    let mut mil = 0;
+    if b.get(i) == Some(&b':') {
+        seg = n(i + 1, 2)?;
+        i += 3;
+        if b.get(i) == Some(&b'.') {
+            let ini = i + 1;
+            let mut j = ini;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j == ini {
+                return None;
+            }
+            let frac = &s[ini..j];
+            mil = format!("{frac:0<3}")[..3].parse().ok()?;
+            i = j;
+        }
+    }
+    if h > 24 || mi > 59 || seg > 59 || (h == 24 && (mi > 0 || seg > 0 || mil > 0)) {
+        return None;
+    }
+    ms += ((h * 60 + mi) * 60 + seg) * 1000 + mil;
+    match &s[i..] {
+        "" | "Z" => {}
+        zona => {
+            let zb = zona.as_bytes();
+            if zona.len() != 6 || !matches!(zb[0], b'+' | b'-') || zb[3] != b':' {
+                return None;
+            }
+            let (zh, zm) = (zona[1..3].parse::<i64>().ok()?, zona[4..6].parse::<i64>().ok()?);
+            let off = (zh * 60 + zm) * 60_000;
+            ms -= if zb[0] == b'+' { off } else { -off };
+        }
+    }
+    Some(ms as f64)
+}
+
+/// `new Date(ms).toISOString()`.
+pub fn iso(ms: f64) -> Option<String> {
+    if !ms.is_finite() {
+        return None;
+    }
+    let ms = ms as i64;
+    let (dias, resto) = (ms.div_euclid(DIA_MS), ms.rem_euclid(DIA_MS));
+    let (a, m, d) = civil_desde_dias(dias);
+    let (h, mi, s, mil) = (resto / 3_600_000, resto / 60_000 % 60, resto / 1000 % 60, resto % 1000);
+    Some(format!("{a:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}.{mil:03}Z"))
+}
+
+/// Copia de un objeto JSON, o vacío si no lo es.
+pub fn objeto(v: &Value) -> Map<String, Value> {
+    v.as_object().cloned().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn to_fixed_como_js() {
+        assert_eq!(a_fijo(2.25, 1), "2.3");
+        assert_eq!(a_fijo(1.005, 2), "1.00");
+        assert_eq!(a_fijo(9.96, 1), "10.0");
+        assert_eq!(a_fijo(4.0, 0), "4");
+        assert_eq!(a_fijo(-0.04, 1), "0.0");
+        assert_eq!(a_fijo(0.5, 0), "1");
+    }
+
+    #[test]
+    fn fechas_ida_y_vuelta() {
+        let ms = fecha_ms(&json!("2026-11-17T15:50:00.000Z")).unwrap();
+        assert_eq!(iso(ms).unwrap(), "2026-11-17T15:50:00.000Z");
+        assert_eq!(iso(fecha_ms(&json!("2026-10-01")).unwrap()).unwrap(), "2026-10-01T00:00:00.000Z");
+        assert_eq!(fecha_ms(&json!("2026-11-17T12:50:00-03:00")), Some(ms));
+        assert_eq!(fecha_ms(&json!("x")), None);
+        assert_eq!(fecha_ms(&json!("2026-02-30")), None);
+    }
+
+    #[test]
+    fn number_y_string() {
+        assert!(numero(&json!("")) == 0.0 && numero(&json!(" 12 ")) == 12.0 && numero(&json!("1e3")) == 1000.0);
+        assert!(numero(&json!("abc")).is_nan() && numero(&json!({})).is_nan());
+        assert_eq!(texto(&json!(61.5)), "61.5");
+        assert_eq!(texto(&json!(12.0)), "12");
+        assert_eq!(redondear(2.5), 3.0);
+        assert_eq!(redondear(-2.5), -2.0);
+    }
+}

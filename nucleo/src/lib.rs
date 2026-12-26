@@ -7,4 +7,7 @@
 //!   (`src/nucleo.mjs`) y agregar una función es una línea en `despachar`.
 
 pub mod abi;
+pub mod arbol;
+pub mod historial;
+pub mod js;
 pub mod racha;
