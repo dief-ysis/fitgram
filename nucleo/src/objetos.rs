@@ -8,7 +8,7 @@
 use serde_json::{json, Value};
 use std::cell::RefCell;
 
-use crate::{calidad, estabilizar};
+use crate::{calidad, estabilizar, orientacion, recorrido};
 
 pub trait Objeto {
     /// Un método con argumentos JSON.
@@ -28,6 +28,10 @@ fn crear(tipo: &str, opciones: &Value) -> Result<Box<dyn Objeto>, String> {
         "calidad.temblor" => Ok(Box::new(calidad::Temblor::nuevo(opciones))),
         "estabilizar.estabilizador" => Ok(Box::new(estabilizar::Estabilizador::nuevo(opciones))),
         "estabilizar.largos" => Ok(Box::new(estabilizar::Largos::nuevo(opciones))),
+        "orientacion.sensores" => Ok(Box::new(orientacion::EstimadorSensores::nuevo(opciones))),
+        "orientacion.imagen" => Ok(Box::new(orientacion::EstimadorImagen::nuevo(opciones)?)),
+        "orientacion.corrector" => Ok(Box::new(orientacion::Corrector)),
+        "recorrido.marca" => Ok(Box::new(recorrido::Marca::default())),
         _ => Err(format!("tipo de objeto desconocido: {tipo}")),
     }
 }

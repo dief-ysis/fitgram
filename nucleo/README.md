@@ -44,7 +44,8 @@ objeto con `crearObjeto('calidad.temblor', opciones)` y recibe solo su número:
 - cada cuadro en binario: `o.bufer(n)` da un `Float64Array` dentro de la memoria
   del núcleo, `o.cuadro(n)` lo procesa y deja la respuesta en el mismo búfer.
 
-Un punto va como `[presente, x, y, z, visibilidad]`. Medido: estabilizar + largos
+Un punto va como `[presente, x, y, z, visibilidad]`. `js::hypot` copia el `Math.hypot` de V8
+(Kahan) para que las distancias salgan idénticas bit a bit. Medido: estabilizar + largos
 + temblor toman 82 µs por cuadro en Rust contra 444 µs en JS.
 
 El `.wasm` va aparte en `wasm/fitgram_nucleo.wasm` y `index.html` lo compila antes
@@ -74,6 +75,7 @@ No hace falta instalar Rust: corre en Docker (`rust:1-slim`).
 | arbol, history | ✅ en Rust |
 | nube (combinar), norms | ✅ en Rust; las tablas en `nucleo/src/baremos.json` |
 | calidad, estabilizar | ✅ en Rust, como objetos que viven en el núcleo y cuadros en binario |
-| recorrido, exercises, orientation | pendiente: conteo y ángulos, por cuadro |
+| recorrido, orientation | ✅ en Rust (orientation: 101.650 comparaciones con el JS anterior, diferencia ≤ 1e-10) |
+| exercises (conteo) | pendiente; al pasarlo cambia la huella de las reglas (decidido: huella nueva, 26-dic-2026) |
 | validation, game, synth | pendiente |
 | app, pantallas, camara, sonido, sensors, skeleton (dibujo) | se quedan en JS |

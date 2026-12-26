@@ -90,7 +90,7 @@ pub fn temblor_cuadro(a: &[(f64, f64)], b: &[(f64, f64)], c: &[(f64, f64)]) -> f
         if !dx.is_finite() || !dy.is_finite() {
             continue;
         }
-        suma += dx.hypot(dy);
+        suma += crate::js::hypot(&[dx, dy]);
         n += 1;
     }
     if n > 0 { suma / n as f64 } else { f64::NAN }

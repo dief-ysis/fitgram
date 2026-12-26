@@ -230,7 +230,7 @@ impl crate::objetos::Objeto for Largos {
     fn cuadro(&mut self, buf: &mut [f64]) -> Result<(), String> {
         let n = buf[0] as usize;
         let pts = leer(buf, 1, n);
-        let largo = |a: &Punto, b: &Punto| (a.x - b.x).hypot(a.y - b.y).hypot(a.z - b.z);
+        let largo = |a: &Punto, b: &Punto| crate::js::hypot(&[a.x - b.x, a.y - b.y, a.z - b.z]);
         for (k, &(a, b)) in HUESOS.iter().enumerate() {
             if self.bien(&pts[a]) && self.bien(&pts[b]) {
                 let l = largo(&pts[a], &pts[b]);
@@ -250,7 +250,7 @@ impl crate::objetos::Objeto for Largos {
                 continue;
             }
             let (dx, dy, dz) = (pb.x - pa.x, pb.y - pa.y, pb.z - pa.z);
-            let nn = dx.hypot(dy).hypot(dz);
+            let nn = crate::js::hypot(&[dx, dy, dz]);
             if !(nn > 1e-6) {
                 continue;
             }

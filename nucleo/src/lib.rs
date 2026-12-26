@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 //! Núcleo de FitGram: la lógica pura (sin cámara, pantalla ni almacenamiento).
 //!
 //! Arquitectura:
@@ -15,4 +16,6 @@ pub mod historial;
 pub mod js;
 pub mod nube;
 pub mod objetos;
+pub mod orientacion;
 pub mod racha;
+pub mod recorrido;
