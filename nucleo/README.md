@@ -1,0 +1,64 @@
+# Núcleo de FitGram en Rust
+
+La lógica pura de la app (la que no toca cámara, pantalla ni almacenamiento) se
+está pasando a Rust, compilada a WebAssembly. JS queda como capa delgada:
+cámara, MediaPipe, dibujo, pantallas y `localStorage`.
+
+## Arquitectura
+
+```
+nucleo/src/<área>.rs   lógica en Rust normal, con sus #[test]
+nucleo/src/abi.rs      única puerta a JS: nombre + argumentos JSON -> JSON
+src/nucleo-wasm.mjs    el .wasm en base64 (generado, no editar)
+src/nucleo.mjs         adaptador: llamar('area.funcion', ...args)
+src/<área>.mjs         mantiene su API de siempre y delega en llamar()
+```
+
+Cada módulo JS conserva sus exportaciones, así el resto de la app no cambia y
+las pruebas de `test/` (las mismas de antes) confirman que Rust da lo mismo.
+
+`nucleo/src/js.rs` imita las reglas de JS que la lógica portada necesita
+(`Number()`, `String()`, `Date.parse`, `toFixed`, `Math.round`), para que los
+resultados salgan idénticos. Una diferencia conocida: una fecha con hora pero
+sin zona se toma como UTC (JS usaría la hora local); la app siempre guarda con `Z`.
+
+## Costo
+
+Cada llamada copia sus datos en JSON. Con un historial lleno (50 por prueba, con
+log) `latestMap` tarda ~3 ms y `pushResult` ~5 ms en un PC: sirve para pantallas,
+no para cada cuadro de la cámara. Si hiciera falta, el paso siguiente es que el
+historial viva dentro del núcleo y JS pase solo un identificador.
+
+## Peso
+
+El `.wasm` pesa ~200 KB (~123 KB comprimido dentro de `index.html`). Lo que lo bajó
+de 286 KB: `opt-level = "z"`, `wasm-opt -Oz` (Binaryen, en `compilar.sh`), `baremos.json`
+sin espacios (`build.rs`), los decimales con `zmij` (el de serde_json) en vez de
+`core::fmt`, y no usar `to_lowercase` (traía tablas Unicode). Medir con `twiggy top`.
+
+## Uso
+
+```sh
+sh nucleo/compilar.sh --probar   # cargo test
+sh nucleo/compilar.sh            # compila y regenera src/nucleo-wasm.mjs
+npm run build && npm test
+```
+
+No hace falta instalar Rust: corre en Docker (`rust:1-slim`).
+
+## Agregar una función
+
+1. Escribirla en `nucleo/src/<área>.rs`, con prueba.
+2. Una línea en `despachar` (`abi.rs`).
+3. En `src/<área>.mjs`, reemplazar el cuerpo por `llamar('<área>.<función>', ...)`.
+
+## Avance
+
+| Módulo JS | Estado |
+|---|---|
+| racha | ✅ en Rust |
+| arbol, history | ✅ en Rust |
+| nube (combinar), norms | ✅ en Rust; las tablas en `nucleo/src/baremos.json` |
+| calidad, estabilizar, recorrido, exercises, orientation | pendiente: conteo y ángulos, por cuadro |
+| validation, game, synth | pendiente |
+| app, pantallas, camara, sonido, sensors, skeleton (dibujo) | se quedan en JS |

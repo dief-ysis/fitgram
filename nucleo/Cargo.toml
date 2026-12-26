@@ -1,0 +1,24 @@
+[package]
+name = "fitgram-nucleo"
+version = "0.1.0"
+edition = "2021"
+description = "Lógica pura de FitGram, compilada a WebAssembly"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+# El mismo formateador de decimales que ya trae serde_json: evita sumar el de core::fmt.
+zmij = "1"
+
+[build-dependencies]
+# Con preserve_order, para que las tablas no cambien de orden al quitarles los espacios.
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
