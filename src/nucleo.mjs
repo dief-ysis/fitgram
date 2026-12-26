@@ -4,17 +4,27 @@
    argumentos en JSON en la memoria del módulo, llama y lee la respuesta.
    ==================================================================== */
 
-import { WASM } from './nucleo-wasm.mjs';
-
 let inst = null;
 const cod = new TextEncoder();
 const dec = new TextDecoder();
 
-/** Instancia el módulo la primera vez que se usa (síncrono: pesa menos de 4 MB). */
+/**
+ * El módulo, instanciado la primera vez que se usa. En el navegador lo compiló
+ * index.html antes de cargar los módulos (globalThis.__NUCLEO); en Node (pruebas)
+ * se lee de wasm/fitgram_nucleo.wasm.
+ */
 function modulo() {
   if (inst) return inst;
-  const bytes = Uint8Array.from(atob(WASM), (c) => c.charCodeAt(0));
-  inst = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports;
+  let mod = globalThis.__NUCLEO;
+  if (!mod) {
+    const fs = globalThis.process?.getBuiltinModule?.('node:fs');
+    if (!fs) throw new Error('El núcleo de FitGram no está cargado.');
+    // Desde la raíz del repo, que es donde corren `npm test` y las herramientas.
+    const ruta = `${globalThis.process.cwd()}/wasm/fitgram_nucleo.wasm`;
+    if (!fs.existsSync(ruta)) throw new Error(`No encuentro ${ruta}: corre los comandos desde la raíz del repo.`);
+    mod = new WebAssembly.Module(fs.readFileSync(ruta));
+  }
+  inst = new WebAssembly.Instance(mod, {}).exports;
   return inst;
 }
 

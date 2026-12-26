@@ -22,6 +22,7 @@
  *     node build.mjs --check    no escribe: falla si index.html quedó atrasado
  */
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -88,10 +89,25 @@ export function construir() {
   const plantilla = readFileSync(join(SRC, 'index.template.html'), 'utf8');
   if (!plantilla.includes(MARCA)) throw new Error(`la plantilla no tiene ${MARCA}`);
   const modulos = ordenar(ENTRADA);
+  // El núcleo en Rust va en un .wasm aparte (se comprime mejor que en base64).
+  // Se baja antes de los módulos, que lo usan al cargar. El ?v= cambia con cada
+  // compilación: el service worker guarda los .wasm para siempre, y así nunca
+  // queda pegada una versión vieja.
+  const bytes = readFileSync(join(RAIZ, 'wasm', 'fitgram_nucleo.wasm'));
+  const v = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+  const nucleo = `// ---- núcleo en Rust ----
+try {
+  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=${v}');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  globalThis.__NUCLEO = await WebAssembly.compile(await r.arrayBuffer());
+} catch (e) {
+  document.body.insertAdjacentHTML('afterbegin', '<div style="padding:16px;font:16px sans-serif;background:#b23b3b;color:#fff">FitGram no pudo cargar una parte de la app. Revisa tu conexión y vuelve a abrirla.</div>');
+  throw e;
+}`;
   const pegado = modulos
     .map((m) => `// ---- ${m.nombre}.mjs ----\n__mods["${m.nombre}"] = (() => {\n${m.cuerpo}\n})();`)
     .join('\n');
-  return { html: plantilla.replace(MARCA, pegado), modulos: modulos.map((m) => m.nombre) };
+  return { html: plantilla.replace(MARCA, () => nucleo + '\n' + pegado), modulos: modulos.map((m) => m.nombre) };
 }
 
 /** Los módulos que hay en src/, estén o no en el grafo. */
