@@ -29,6 +29,13 @@ log) `latestMap` tarda ~3 ms y `pushResult` ~5 ms en un PC: sirve para pantallas
 no para cada cuadro de la cámara. Si hiciera falta, el paso siguiente es que el
 historial viva dentro del núcleo y JS pase solo un identificador.
 
+## Peso
+
+El `.wasm` pesa ~200 KB (~123 KB comprimido dentro de `index.html`). Lo que lo bajó
+de 286 KB: `opt-level = "z"`, `wasm-opt -Oz` (Binaryen, en `compilar.sh`), `baremos.json`
+sin espacios (`build.rs`), los decimales con `zmij` (el de serde_json) en vez de
+`core::fmt`, y no usar `to_lowercase` (traía tablas Unicode). Medir con `twiggy top`.
+
 ## Uso
 
 ```sh

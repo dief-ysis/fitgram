@@ -12,14 +12,16 @@ use std::collections::HashSet;
 pub struct Rama {
     pub id: &'static str,
     pub nombre: &'static str,
+    /// En minúscula, para «Fondos en paralelas (empuje)» (sin tablas Unicode).
+    pub minuscula: &'static str,
     pub color: &'static str,
 }
 
 pub const RAMAS: [Rama; 4] = [
-    Rama { id: "traccion", nombre: "Tracción", color: "#4A9EF0" },
-    Rama { id: "empuje", nombre: "Empuje", color: "#EF6A4C" },
-    Rama { id: "piernas", nombre: "Piernas", color: "#3DD68C" },
-    Rama { id: "core", nombre: "Core", color: "#A57CF0" },
+    Rama { id: "traccion", nombre: "Tracción", minuscula: "tracción", color: "#4A9EF0" },
+    Rama { id: "empuje", nombre: "Empuje", minuscula: "empuje", color: "#EF6A4C" },
+    Rama { id: "piernas", nombre: "Piernas", minuscula: "piernas", color: "#3DD68C" },
+    Rama { id: "core", nombre: "Core", minuscula: "core", color: "#A57CF0" },
 ];
 
 pub const NIVELES: [&str; 6] = ["Base", "Fundamentos", "Intermedio", "Avanzado", "Experto", "Maestría"];
@@ -203,7 +205,7 @@ pub fn faltantes(id: &str, d: &HashSet<String>) -> Result<Vec<String>, String> {
             if q.rama == x.rama {
                 q.nombre.to_string()
             } else {
-                format!("{} ({})", q.nombre, rama(q.rama).map_or("", |r| r.nombre).to_lowercase())
+                format!("{} ({})", q.nombre, rama(q.rama).map_or("", |r| r.minuscula))
             }
         })
         .collect())

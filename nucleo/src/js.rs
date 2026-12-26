@@ -75,19 +75,49 @@ fn numero_texto(s: &str) -> f64 {
     cuerpo.parse::<f64>().map_or(f64::NAN, |x| signo * x)
 }
 
-/// Un número como lo escribe JS (`12`, `61.5`, `-4.5`).
+/// Un número como lo escribe JS (`12`, `61.5`, `1e-7`, `1e+21`).
 pub fn texto_numero(x: f64) -> String {
     if x.is_nan() {
-        "NaN".into()
-    } else if x.is_infinite() {
-        if x > 0.0 { "Infinity".into() } else { "-Infinity".into() }
-    } else if x == 0.0 {
-        "0".into()
-    } else if x.fract() == 0.0 && x.abs() < 1e21 {
-        format!("{x:.0}")
-    } else {
-        format!("{x}")
+        return "NaN".into();
     }
+    if x.is_infinite() {
+        return if x > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+    }
+    if x == 0.0 {
+        return "0".into();
+    }
+    if x.fract() == 0.0 && x.abs() < 9.0e15 {
+        return (x as i64).to_string();
+    }
+    let mut b = zmij::Buffer::new();
+    let s = b.format_finite(x);
+    // JS escribe en notación normal hasta 1e21 y desde 1e-6, y el exponente con signo.
+    if let Some((m, e)) = s.split_once(['e', 'E']) {
+        let exp: i32 = e.parse().unwrap_or(0);
+        if (-6..21).contains(&exp) {
+            return a_decimal(m, exp);
+        }
+        return format!("{m}e{}{exp}", if exp >= 0 { "+" } else { "" });
+    }
+    s.to_string()
+}
+
+/// `1.25` con exponente 3 → `1250`; con −2 → `0.0125`.
+fn a_decimal(mantisa: &str, exp: i32) -> String {
+    let (signo, m) = mantisa.strip_prefix('-').map_or(("", mantisa), |r| ("-", r));
+    let (ent, dec) = m.split_once('.').unwrap_or((m, ""));
+    let digitos = format!("{ent}{dec}");
+    let punto = ent.len() as i32 + exp;
+    let cuerpo = if punto <= 0 {
+        format!("0.{}{digitos}", "0".repeat((-punto) as usize))
+    } else if punto as usize >= digitos.len() {
+        format!("{digitos}{}", "0".repeat(punto as usize - digitos.len()))
+    } else {
+        format!("{}.{}", &digitos[..punto as usize], &digitos[punto as usize..])
+    };
+    let cuerpo = cuerpo.trim_start_matches('0');
+    let cuerpo = if cuerpo.starts_with('.') || cuerpo.is_empty() { format!("0{cuerpo}") } else { cuerpo.to_string() };
+    format!("{signo}{cuerpo}")
 }
 
 /// `String(x)`.
@@ -118,38 +148,36 @@ pub fn redondear(x: f64) -> f64 {
     if x - f >= 0.5 { f + 1.0 } else { f }
 }
 
-/// `x.toFixed(f)`: con empate elige el número mayor, sobre el valor binario exacto.
+/// `x.toFixed(f)` para f ≤ 3: redondea el valor binario exacto y con empate elige
+/// el número mayor, como dice la especificación de JS.
 pub fn a_fijo(x: f64, f: usize) -> String {
-    let neg = x < 0.0;
-    let exacto = format!("{:.40}", x.abs());
-    let (ent, dec) = exacto.split_once('.').unwrap_or((&exacto, ""));
-    let mut digitos: Vec<u8> = ent.bytes().chain(dec.bytes().take(f)).map(|c| c - b'0').collect();
-    let resto = &dec[f.min(dec.len())..];
-    let sube = resto.as_bytes().first().is_some_and(|&c| c >= b'5');
-    if sube {
-        let mut i = digitos.len();
-        loop {
-            if i == 0 {
-                digitos.insert(0, 1);
-                break;
-            }
-            i -= 1;
-            if digitos[i] == 9 {
-                digitos[i] = 0;
-            } else {
-                digitos[i] += 1;
-                break;
-            }
+    if x.is_nan() {
+        return "NaN".into();
+    }
+    if x < 0.0 {
+        return format!("-{}", a_fijo(-x, f));
+    }
+    if x >= 1e21 || x.is_infinite() || f > 3 {
+        return texto_numero(x);
+    }
+    // x = m · 2^e exacto.
+    let bits = x.to_bits();
+    let (exp, frac) = (((bits >> 52) & 0x7ff) as i32, bits & ((1u64 << 52) - 1));
+    let (m, e) = if exp == 0 { (frac, -1074) } else { (frac | (1u64 << 52), exp - 1075) };
+    let escalado = u128::from(m) * 10u128.pow(f as u32);
+    let q: u128 = if e >= 0 {
+        escalado << e
+    } else {
+        let k = (-e) as u32;
+        if k >= 127 {
+            0
+        } else {
+            let (q, resto, mitad) = (escalado >> k, escalado & ((1u128 << k) - 1), 1u128 << (k - 1));
+            if resto >= mitad { q + 1 } else { q }
         }
-    }
-    let n_ent = digitos.len() - f;
-    let mut s: String = digitos[..n_ent].iter().map(|d| (b'0' + d) as char).collect();
-    if f > 0 {
-        s.push('.');
-        s.extend(digitos[n_ent..].iter().map(|d| (b'0' + d) as char));
-    }
-    let cero = digitos.iter().all(|&d| d == 0);
-    if neg && !cero { format!("-{s}") } else { s }
+    };
+    let s = format!("{q:0>w$}", w = f + 1);
+    if f == 0 { s } else { format!("{}.{}", &s[..s.len() - f], &s[s.len() - f..]) }
 }
 
 const DIA_MS: i64 = 86_400_000;
@@ -269,7 +297,10 @@ mod pruebas {
         assert_eq!(a_fijo(1.005, 2), "1.00");
         assert_eq!(a_fijo(9.96, 1), "10.0");
         assert_eq!(a_fijo(4.0, 0), "4");
-        assert_eq!(a_fijo(-0.04, 1), "0.0");
+        assert_eq!(a_fijo(-0.04, 1), "-0.0");
+        assert_eq!(a_fijo(12.0, 1), "12.0");
+        assert_eq!(a_fijo(0.05, 1), "0.1");
+        assert_eq!(a_fijo(0.15, 1), "0.1");
         assert_eq!(a_fijo(0.5, 0), "1");
     }
 
@@ -289,6 +320,10 @@ mod pruebas {
         assert!(numero(&json!("abc")).is_nan() && numero(&json!({})).is_nan());
         assert_eq!(texto(&json!(61.5)), "61.5");
         assert_eq!(texto(&json!(12.0)), "12");
+        for (x, js) in [(0.30000000000000004, "0.30000000000000004"), (1e21, "1e+21"), (1.5e300, "1.5e+300"), (1e-7, "1e-7"), (1e-6, "0.000001"), (1.5e20, "150000000000000000000"),
+            (123.456, "123.456"), (2.5e-5, "0.000025"), (1234567.125, "1234567.125"), (-4.5, "-4.5")] {
+            assert_eq!(texto_numero(x), js);
+        }
         assert_eq!(redondear(2.5), 3.0);
         assert_eq!(redondear(-2.5), -2.0);
     }

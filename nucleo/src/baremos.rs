@@ -12,7 +12,7 @@ use crate::js::{redondear, texto, texto_numero, valor_numero, verdadero};
 
 fn todo() -> &'static Value {
     static B: OnceLock<Value> = OnceLock::new();
-    B.get_or_init(|| serde_json::from_str(include_str!("baremos.json")).expect("baremos.json válido"))
+    B.get_or_init(|| serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/baremos.min.json"))).expect("baremos.json válido"))
 }
 
 pub fn normas() -> &'static Value {
