@@ -783,8 +783,9 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
     <div class="field" id="cuenta-box">
       <div class="lbl">Cuenta (prueba)</div>
       <div class="small muted">Opcional. Guarda tus resultados y tu árbol en el servidor de FitGram para verlos en otro teléfono. Solo pide un apodo y una clave: ni correo ni nombre.</div>
-      <label class="lbl" for="cuenta-servidor" style="color:var(--ink)">Servidor</label>
-      <input class="inp" id="cuenta-servidor" type="url" autocomplete="off" placeholder="https://…" spellcheck="false">
+      <details class="small"><summary>Servidor</summary>
+        <input class="inp" id="cuenta-servidor" type="url" autocomplete="off" placeholder="https://…" spellcheck="false" aria-label="Dirección del servidor">
+      </details>
       <div id="cuenta-form">
         <label class="lbl" for="cuenta-apodo" style="color:var(--ink)">Apodo</label>
         <input class="inp" id="cuenta-apodo" type="text" autocomplete="username" maxlength="24" spellcheck="false">

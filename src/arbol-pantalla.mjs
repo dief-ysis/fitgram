@@ -74,7 +74,7 @@ const Arbol = {
             const arrastra = Ar.alternar(n.id, dom).size < dom.size - 1;
             if (arrastra && !confirm('También se desmarcan los ejercicios que dependían de este. ¿Seguir?')) return;
           }
-          guardar(Ar.alternar(n.id, dom)); this.render();
+          guardar(Ar.alternar(n.id, dom)); this.render(); app.alCambiar?.();
         });
         row.appendChild(b);
         if (n.juego) {

@@ -1,0 +1,7 @@
+# Copia diaria de la base de FitGram. Guarda las últimas 14.
+[Unit]
+Description=Respaldo diario de la base de FitGram
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'mkdir -p /var/backups/fitgram && sqlite3 /var/lib/fitgram/fitgram.db "VACUUM INTO \'/var/backups/fitgram/fitgram-$(date +%%F).db\'" && ls -1t /var/backups/fitgram/fitgram-*.db | tail -n +15 | xargs -r rm --'
