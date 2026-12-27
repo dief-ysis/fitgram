@@ -145,6 +145,38 @@ const TESTS = {
       'Revisa que se vea todo tu cuerpo, de las manos a los pies.',
     ],
   },
+  glutebridge: {
+    n: '—', name: 'Puente de glúteo', short: 'Puente', measures: 'Glúteos e isquiotibiales (nivel inicial)',
+    unit: 's', unitLong: 'sostenidos', landscape: true, fuente: 'adaptado de Worst y Henderson (2026)',
+    measure: 'Cómo lo mide FitGram: el reloj corre mientras sostienes la cadera arriba con los dos pies apoyados. Si la cadera baja más de 10° desde donde partiste, la prueba termina.',
+    protocolo: [
+      'De espaldas en el suelo, con las rodillas dobladas y los dos pies apoyados bajo las rodillas.',
+      'Sube la cadera hasta que hombros, cadera y rodillas queden en línea.',
+      'Mantén la pelvis nivelada y los brazos descansando en el suelo.',
+      'El corte de 10° viene del estudio del puente a una pierna; para el de dos piernas es una adaptación.',
+    ],
+    setup: [
+      'Apoya el teléfono en el suelo, en horizontal, contra una botella o una mochila.',
+      'Ponte de lado a la cámara, a unos 2,5 a 3 metros.',
+      'Revisa que se vean tus hombros, tu cadera y tus pies.',
+    ],
+  },
+  benchdip: {
+    n: '—', name: 'Fondos en banco', short: 'Fondos en banco', measures: 'Tríceps y hombros (nivel inicial)',
+    unit: 'rep', unitLong: 'fondos válidos', equipment: 'Banco o silla firme', fuente: 'reglas de fondos, adaptadas al banco',
+    measure: 'Cómo lo mide FitGram: con las reglas de los fondos. La repetición cuenta cuando el codo llega a 90° o menos y vuelves a estirar los brazos.',
+    protocolo: [
+      'Manos en el borde de un banco o una silla firme detrás de ti, a lo ancho de los hombros.',
+      'Piernas estiradas al frente, con los talones en el suelo.',
+      'Baja hasta que los codos lleguen a 90° y vuelve a estirar los brazos.',
+      'Sin descansar: termina con dos repeticiones seguidas no válidas o una pausa de más de 4 s.',
+    ],
+    setup: [
+      'Deja el teléfono en vertical, apoyado a la altura de la cintura.',
+      'Ponte de lado a la cámara, a unos 2,5 metros del banco.',
+      'Revisa que se vean tus manos, tus hombros y tus pies.',
+    ],
+  },
 };
 
 const END_TEXT = {
@@ -152,11 +184,13 @@ const END_TEXT = {
   technique: { pushup: 'dos repeticiones seguidas no válidas', squat: 'dos repeticiones seguidas no válidas', plank: 'dos avisos seguidos sin corregir la postura',
     sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió', hang: 'doblaste los codos y no los estiraste',
     wallpush: 'dos repeticiones seguidas no válidas', inclinepush: 'dos repeticiones seguidas no válidas',
+    benchdip: 'dos repeticiones seguidas no válidas', glutebridge: 'la cadera bajó y no se corrigió',
     pullup: 'dos repeticiones seguidas no válidas', dip: 'dos repeticiones seguidas no válidas' },
   pause: 'pausa de más de 4 s; el protocolo no permite descansar',
   position_lost: { pushup: 'se perdió la posición', squat: 'se perdió la posición', plank: 'se perdió la posición',
     sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie', hang: 'soltaste la barra o te subiste',
     wallpush: 'se perdió la posición', inclinepush: 'se perdió la posición',
+    benchdip: 'se perdió la posición', glutebridge: 'la cadera bajó más de 10°',
     pullup: 'soltaste la barra o apoyaste los pies', dip: 'dejaste las paralelas o apoyaste los pies' },
   not_visible: 'la cámara dejó de verte',
   video_end: 'terminó el video',

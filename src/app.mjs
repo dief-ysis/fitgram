@@ -1278,7 +1278,7 @@ const Runner = {
     const plank = sostenida(this.test);
     const el = ((this.frame?.t ?? this.startT) - this.startT) / 1000;
     if (plank) {
-      $('hud-tl').textContent = deg(this.test === 'bridge' ? st.metrics?.hip : this.test === 'hang' ? st.metrics?.elbow : st.metrics?.line);
+      $('hud-tl').textContent = deg(['bridge', 'glutebridge'].includes(this.test) ? st.metrics?.hip : this.test === 'hang' ? st.metrics?.elbow : st.metrics?.line);
       $('hud-tr').textContent = mmss(st.value || 0);
       $('hud-tr-sub').textContent = `avisos: ${st.log?.length || 0}` + (st.phase === 'waiting' ? ' · esperando posición' : '');
     } else {
@@ -1480,7 +1480,9 @@ function buildDemo(test, sex) {
       : test === 'dip' ? { reps: 11, kinds: { 4: 'no_lockout', 9: 'shallow', 10: 'shallow' }, seed: 9, fps: 30, noise: 0.003 }
       // Puente: una bajada leve que se corrige (una más honda pasaría el corte de 10° y terminaría la prueba).
       : test === 'wallpush' || test === 'inclinepush' ? { reps: 14, invalidAt: [12, 13], kind: 'shallow', seed: 7, fps: 30, noise: 0.003 }
+      : test === 'benchdip' ? { reps: 11, invalidAt: [9, 10], kind: 'shallow', seed: 9, fps: 30, noise: 0.003 }
       : test === 'hang' ? { seconds: 40, releaseAt: 38, seed: 3, fps: 30, noise: 0.003 }
+      : test === 'glutebridge' ? { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.04, recover: true }], collapseAt: 46, seed: 5, fps: 30, noise: 0.002 }
       : test === 'bridge' ? { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.04, recover: true }], collapseAt: 46, seed: 5, fps: 30, noise: 0.002 }
       : { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.12, recover: true }], collapseAt: 46, sex, seed: 5, fps: 30, noise: 0.002 };
   const s = synthSession(test, opts);
