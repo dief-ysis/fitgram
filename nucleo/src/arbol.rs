@@ -78,8 +78,8 @@ pub const NODOS: [Nodo; 45] = [
     fin(combo(n("muscle-up", "Muscle up", "traccion", 6, &["dom-explosiva", "fondos-paralelas"]))),
     // Empuje
     n("fondos-banco", "Fondos en banco", "empuje", 1, &[]),
-    n("flex-pared", "Flexión en pared", "empuje", 1, &[]),
-    n("flex-inclinada", "Flexión inclinada", "empuje", 2, &["flex-pared"]),
+    prueba(n("flex-pared", "Flexión en pared", "empuje", 1, &[]), "wallpush", 15.0, "reps"),
+    prueba(n("flex-inclinada", "Flexión inclinada", "empuje", 2, &["flex-pared"]), "inclinepush", 12.0, "reps"),
     n("fondos-paralelas", "Fondos en paralelas", "empuje", 3, &["fondos-banco"]),
     prueba(juego(n("flexion", "Flexión de brazos", "empuje", 3, &["flex-inclinada"]), "flexion"), "pushup", 10.0, "reps"),
     n("pike", "Pike push-up", "empuje", 3, &["flex-inclinada"]),

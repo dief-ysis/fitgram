@@ -17,6 +17,9 @@ const SYNTH_CONFIG = Object.freeze({
   arm1: 0.30, arm2: 0.27, thigh: 0.45, shank: 0.43, torso: 0.50, neck: 0.20,
   pushup: Object.freeze({ repDur: 1.6, rest: 0.45, top: 165, bottom: 75, shallow: 115, noLockout: 130, wobble: 132,
     sag: 0.12, pike: -0.15, lead: 1, tail: 1, cam: [0.62, -0.45, 3.4], camKnees: [0.2, -0.45, 3.4] }),
+  // Flexión en pared / inclinada: las manos apoyadas a esta altura (m), el cuerpo rígido como en flexiones desde los pies.
+  wallpush: Object.freeze({ hands: 1.0, cam: [0.5, -0.75, 3.2] }),
+  inclinepush: Object.freeze({ hands: 0.45, cam: [0.6, -0.5, 3.2] }),
   squat: Object.freeze({ repDur: 2.0, rest: 0.5, top: 172, bottom: 65, shallow: 125, noLockout: 140, wobble: 142,
     leanTop: 3, leanBottom: 35, lead: 1, tail: 1, cam: [0.1, -0.9, 3.0] }),
   plank: Object.freeze({ breath: 0.004, breathPeriod: 4.2, ramp: 0.5, sagDepth: 0.14, sagDur: 3,
@@ -187,6 +190,18 @@ const rigCache = {};
 /** Cuerpo rígido que pivota en la punta de los pies (o rodillas): posición del hombro sh(phi) para el ángulo phi (grados) y el apoyo de la muñeca. */
 function rig(variant) {
   if (rigCache[variant]) return rigCache[variant];
+  if (variant === 'wall' || variant === 'incline') {
+    // Manos apoyadas en alto: arriba, el brazo queda perpendicular al cuerpo y la muñeca a la altura `hands`.
+    const along = C.shank + C.thigh + C.torso - FOOT.along, H = C[variant === 'wall' ? 'wallpush' : 'inclinepush'].hands;
+    const sh = (phi) => {
+      const c = Math.cos(phi * RAD), s = Math.sin(phi * RAD);
+      return { x: along * c - FOOT.perp * s, y: -along * s - FOOT.perp * c };
+    };
+    const nd = (phi) => ({ x: Math.sin(phi * RAD), y: Math.cos(phi * RAD) });
+    const muneca = (phi) => mv(sh(phi), nd(phi), dArm(C.pushup.top));
+    const top = bisect((p) => -(muneca(p).y + H), 0, 89);   // y hacia abajo: subir el cuerpo baja y
+    return (rigCache[variant] = { knees: false, ty: 0, sh, wrist: muneca(top), maxPhi: 89 });
+  }
   const knees = variant === 'knees';
   const along = knees ? C.thigh + C.torso : C.shank + C.thigh + C.torso - FOOT.along;
   const across = knees ? 0 : -FOOT.perp, ty = knees ? -0.05 : 0;
@@ -217,7 +232,7 @@ function headOf(sh, phi) {
 
 function pushupPose(variant, elbow, dev) {
   const R = rig(variant);
-  const phi = bisect((p) => Math.hypot(R.sh(p).x - R.wrist.x, R.sh(p).y - R.wrist.y) - dArm(elbow), 0, 70);
+  const phi = bisect((p) => Math.hypot(R.sh(p).x - R.wrist.x, R.sh(p).y - R.wrist.y) - dArm(elbow), 0, R.maxPhi ?? 70);
   const b = body(R.knees, { x: 0, y: R.ty }, phi, dev);
   return { ...b, el: ik2(b.sh, R.wrist, C.arm1, C.arm2, 1), wr: R.wrist, ...headOf(b.sh, phi), hand: { x: 1, y: 0 } };
 }
@@ -476,11 +491,13 @@ function poseAt(plan, t) {
   const v = r.seg ? lerp(r.f < 0.5 ? r.top : r.seg.topEnd, r.seg.bottom, r.s) : r.top;     // ángulo del codo (flexión) o de la rodilla (sentadilla)
   if (['pullup', 'dip', 'hang'].includes(plan.test)) return barPose(plan, t, v, r);         // subida (dominada) o codo (fondo)
   const dev = r.seg ? r.seg.dev * smooth(Math.min(1, 2 * Math.sin(Math.PI * r.f))) : 0;
+  if (plan.test === 'wallpush') return pushupPose('wall', v, dev);
+  if (plan.test === 'inclinepush') return pushupPose('incline', v, dev);
   return plan.test === 'pushup' ? pushupPose(plan.variant, v, dev) : squatPose(v);
 }
 
 function resolve(test, opts = {}) {
-  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
+  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang', 'wallpush', 'inclinepush'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
   return { ...opts, fps: opts.fps ?? C.fps, noise: opts.noise ?? C.noise, seed: opts.seed ?? C.seed, aspect: opts.aspect ?? C.aspect,
     facing: opts.facing ?? 'right', variant: opts.variant ?? (opts.sex === 'F' ? 'knees' : 'toes'),
     cameraRoll: opts.cameraRoll ?? 0, cameraPitch: opts.cameraPitch ?? 0 };
@@ -489,6 +506,7 @@ function resolve(test, opts = {}) {
 function makePlan(test, o) {
   // Colgarse: una dominada sin repeticiones (colgado quieto `seconds`); releaseAt = suelta la barra.
   const plan = test === 'hang' ? repPlan('pullup', { ...o, reps: 0, lead: o.releaseAt ?? o.seconds ?? 30 }, mulberry32(o.seed | 0))
+    : test === 'wallpush' || test === 'inclinepush' ? repPlan('pushup', o, mulberry32((o.seed ^ 0x9E3779B9) | 0))
     : SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
   plan.test = test; plan.variant = o.variant;
   const B = camBasis(o.cameraRoll, o.cameraPitch);

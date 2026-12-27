@@ -90,3 +90,31 @@ test('colgarse: de pie no parte', () => {
   for (const f of s.frames.slice(0, 20)) r = a.check(toJoints(f));
   assert.equal(r.ok, false);
 });
+
+function contar(prueba, o) {
+  const s = synthSession(prueba, { seed: 4, ...o }), a = createAnalyzer(prueba);
+  a.start(0);
+  let st;
+  for (const f of s.frames) { st = a.update(toJoints(f)); if (st.phase === 'ended') break; }
+  if (st.phase !== 'ended') st = a.stop(s.frames.at(-1).t);
+  return { st, meta: s.meta };
+}
+
+for (const prueba of ['wallpush', 'inclinepush']) {
+  test(`${prueba}: cuenta como el pronóstico, con repeticiones buenas y malas`, () => {
+    for (const o of [{ reps: 12 }, { reps: 10, invalidAt: [3, 4], kind: 'shallow' }, { reps: 10, invalidAt: [5], kind: 'sag' }]) {
+      const { st, meta } = contar(prueba, o);
+      assert.equal(st.value, meta.expectedValid, JSON.stringify(o));
+      assert.equal(st.invalid, meta.expectedInvalid, JSON.stringify(o));
+      assert.equal(st.endReason === 'manual' ? null : st.endReason, meta.endReason, JSON.stringify(o));
+    }
+  });
+}
+
+test('flexión en pared: una flexión en el suelo no pasa como flexión en pared', () => {
+  const s = synthSession('pushup', { reps: 2, seed: 1 });
+  const a = createAnalyzer('wallpush');
+  let r;
+  for (const f of s.frames.slice(0, 15)) r = a.check(toJoints(f));
+  assert.equal(r.ok, false);
+});

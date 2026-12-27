@@ -265,7 +265,7 @@ function placementSVG(test) {
   // Flexiones y plancha: vista desde arriba. De costado, el teléfono quedaba
   // alineado con los pies y parecía que la cámara miraba a la persona desde atrás.
   if (['pullup', 'dip', 'hang'].includes(test)) return placementBarraSVG(test);
-  if (test !== 'squat') return placementTopSVG(test);
+  if (test !== 'squat' && test !== 'wallpush') return placementTopSVG(test);
   // Sentadillas: vista de costado, teléfono en el suelo a la izquierda.
   const person = `<circle cx="262" cy="26" r="8"/><path d="M262 34 L262 68 M262 42 L284 42 M262 68 L264 86 L262 104 L274 104 M262 68 L258 86 L256 104 L268 104"/>`; // de pie, de perfil, brazos al frente
   const phone = TESTS[test].landscape
@@ -1479,6 +1479,7 @@ function buildDemo(test, sex) {
       : test === 'pullup' ? { reps: 8, kinds: { 3: 'kip' }, release: true, seed: 3, fps: 30, noise: 0.003 }
       : test === 'dip' ? { reps: 11, kinds: { 4: 'no_lockout', 9: 'shallow', 10: 'shallow' }, seed: 9, fps: 30, noise: 0.003 }
       // Puente: una bajada leve que se corrige (una más honda pasaría el corte de 10° y terminaría la prueba).
+      : test === 'wallpush' || test === 'inclinepush' ? { reps: 14, invalidAt: [12, 13], kind: 'shallow', seed: 7, fps: 30, noise: 0.003 }
       : test === 'hang' ? { seconds: 40, releaseAt: 38, seed: 3, fps: 30, noise: 0.003 }
       : test === 'bridge' ? { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.04, recover: true }], collapseAt: 46, seed: 5, fps: 30, noise: 0.002 }
       : { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.12, recover: true }], collapseAt: 46, sex, seed: 5, fps: 30, noise: 0.002 };
