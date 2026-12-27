@@ -1,5 +1,5 @@
 // FitGram, analizadores de ejercicios: flexiones (CSEP), sentadillas (ACE), plancha en antebrazos (Strand 2014),
-// dominadas y fondos. El conteo vive en el núcleo en Rust (nucleo/src/ejercicios.rs, con la explicación de cada
+// dominadas y fondos. El conteo vive en el núcleo en Rust (nucleo/src/ejercicios/, con la explicación de cada
 // umbral); este archivo es la puerta de JS. Entrada = Joints de skeleton.mjs#toJoints: j2 en unidades de imagen
 // corregidas por aspecto (y HACIA ABAJO = gravedad), j3 en metros (y hacia abajo) o null, t en ms. Salida =
 // AnalyzerState (ver CONTRACT.md).
@@ -10,7 +10,7 @@ function deepFreeze(o) {
   return o;
 }
 
-/** Umbrales congelados y mensajes (de dónde sale cada número, en nucleo/src/ejercicios.rs). */
+/** Umbrales congelados y mensajes (de dónde sale cada número, en nucleo/src/ejercicios/). */
 const EX_CONFIG = deepFreeze(llamar('ejercicios.config'));
 const CM = EX_CONFIG.common;
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -153,7 +153,7 @@ function normalizarCodigo(src) {
 }
 
 /**
- * Huella del código de conteo de esta copia: la calcula el núcleo al compilar, sobre nucleo/src/ejercicios.rs sin
+ * Huella del código de conteo de esta copia: la calcula el núcleo al compilar, sobre nucleo/src/ejercicios/ sin
  * comentarios ni espacios repetidos (nucleo/build.rs). Cambiar una condición del conteo cambia la huella tanto
  * como cambiar un umbral; un comentario, no. (Desde el 26-dic-2026, cuando el conteo pasó a Rust: las mediciones
  * de antes quedaron como no comparables, decidido así porque la app todavía no salía a producción.)

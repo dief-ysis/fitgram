@@ -1,19 +1,25 @@
 //! Prepara lo que el núcleo mete adentro al compilar:
 //! - baremos.json sin espacios (los mismos datos, menos bytes);
-//! - la huella del código de conteo: src/ejercicios.rs sin comentarios ni espacios repetidos, con FNV-1a
+//! - la huella del código de conteo: src/ejercicios/*.rs sin comentarios ni espacios repetidos, con FNV-1a
 //!   de 32 bits en base 36 (lo mismo que `huellaDe` en exercises.mjs). Cambiar una condición cambia la
 //!   huella; un comentario o la indentación, no.
 fn main() {
     println!("cargo:rerun-if-changed=src/baremos.json");
-    println!("cargo:rerun-if-changed=src/ejercicios.rs");
+    println!("cargo:rerun-if-changed=src/ejercicios");
     let salida = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let texto = std::fs::read_to_string("src/baremos.json").expect("leer baremos.json");
     let v: serde_json::Value = serde_json::from_str(&texto).expect("baremos.json válido");
     std::fs::write(salida.join("baremos.min.json"), v.to_string()).expect("escribir baremos.min.json");
 
-    let fuente = std::fs::read_to_string("src/ejercicios.rs").expect("leer ejercicios.rs");
-    let fuente = fuente.split("#[cfg(test)]").next().unwrap_or("");
-    std::fs::write(salida.join("codigo_conteo.txt"), huella(&normalizar(fuente))).expect("escribir la huella");
+    // Todos los archivos de src/ejercicios/, en orden alfabético (mod.rs incluido).
+    let mut archivos: Vec<_> = std::fs::read_dir("src/ejercicios").expect("leer src/ejercicios")
+        .map(|e| e.expect("entrada").path()).filter(|p| p.extension().map_or(false, |x| x == "rs")).collect();
+    archivos.sort();
+    let fuente: String = archivos.iter().map(|p| {
+        let t = std::fs::read_to_string(p).expect("leer un archivo de ejercicios");
+        t.split("#[cfg(test)]").next().unwrap_or("").to_string()
+    }).collect::<Vec<_>>().join("\n");
+    std::fs::write(salida.join("codigo_conteo.txt"), huella(&normalizar(&fuente))).expect("escribir la huella");
 }
 
 /// Sin comentarios y con los espacios colapsados; lo que va entre comillas dobles queda tal cual.
