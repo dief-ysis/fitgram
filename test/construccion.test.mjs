@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { construir, modulosEnDisco } from '../build.mjs';
 
@@ -46,8 +46,9 @@ test('cada modulo se pega despues de los que importa', () => {
   const pos = Object.fromEntries(modulos.map((n) => [n, html.indexOf(`__mods["${n}"] = `)]));
   for (const n of modulos) {
     const src = readFileSync(join(RAIZ, 'src', `${n}.mjs`), 'utf8');
-    for (const m of src.matchAll(/^import .* from '\.\/([\w-]+)\.mjs';$/gm)) {
-      assert.ok(pos[m[1]] < pos[n], `${n} se pega antes que ${m[1]}, del que depende`);
+    for (const m of src.matchAll(/^import .* from '(\.\.?\/[\w/.-]+)\.mjs';$/gm)) {
+      const d = posix.normalize(posix.join(posix.dirname(n), m[1]));
+      assert.ok(pos[d] < pos[n], `${n} se pega antes que ${d}, del que depende`);
     }
   }
 });

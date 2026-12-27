@@ -9,11 +9,10 @@ import * as Hist from './history.mjs';
 import { ORDER, TODAS, TESTS } from './pruebas.mjs';
 import { $, esc, num, clamp } from './utiles.mjs';
 import { separarRespaldo, juntarArbol } from './arbol.mjs';
-import * as ArP from './arbol-pantalla.mjs';
 
 /* Lo que esta pantalla necesita de app.mjs (que la importa, no al revés): se conecta al arrancar. */
-let S = null, saveStore = () => {}, show = () => {}, hasDemoData = () => false, resultText = (t, v) => String(v);
-function conectarValidacion(a) { ({ S, saveStore, show, hasDemoData, resultText } = a); }
+let S = null, arbolGuardado = null, saveStore = () => {}, show = () => {}, hasDemoData = () => false, resultText = (t, v) => String(v);
+function conectarValidacion(a) { ({ S, arbolGuardado, saveStore, show, hasDemoData, resultText } = a); }
 
 const VALID_KEY = 'fitgram.validation.v1'; // aparte de los resultados personales, a propósito
 const VALID_EXPORT_KEY = 'fitgram.validation.exported.v1'; // cuándo se exportó por última vez
@@ -438,10 +437,10 @@ async function cargarRespaldo(file) {
   const { mediciones, arbol } = separarRespaldo(datos);
   let arbolNuevos = 0;
   if (arbol) {
-    const antes = ArP.leer();
+    const antes = arbolGuardado.leer();
     const junto = juntarArbol(antes, arbol);
     arbolNuevos = junto.size - antes.size;
-    if (arbolNuevos) ArP.guardar(junto);
+    if (arbolNuevos) arbolGuardado.guardar(junto);
   }
   const r = Val.mergeRecords(S.valid, mediciones);
   if (!r.agregadas && !r.yaEstaban && !r.invalidas) {
@@ -484,7 +483,7 @@ function bindValid() {
   $('v-reps').addEventListener('click', () => exportValid(`fitgram-por-repeticion-${stamp()}.csv`, '\ufeff' + Val.toRepCSV(S.valid, unitsByTest()), 'text/csv'));
   // Formato nuevo con el árbol; cargarRespaldo sigue leyendo los archivos antiguos (solo la lista).
   $('v-json').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.json`,
-    JSON.stringify({ mediciones: S.valid, arbol: [...ArP.leer()] }, null, 2), 'application/json'));
+    JSON.stringify({ mediciones: S.valid, arbol: [...arbolGuardado.leer()] }, null, 2), 'application/json'));
   // El mismo archivo que exporta el botón de al lado, de vuelta.
   $('v-rescate-si').addEventListener('click', () => {
     const r = ultimaCorrida();

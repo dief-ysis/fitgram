@@ -84,7 +84,7 @@ def start_profile(page, url):
     page.click('#age-pills .pill:has-text("20")')
     page.click('#sex-pills .pill:has-text("Hombre")')
     page.click('#btn-onb')
-    page.wait_for_selector('#scr-hub:not([hidden])')
+    page.wait_for_selector('#scr-hoy:not([hidden])')  # desde las pestañas (PR #8) la bienvenida lleva a «Hoy»
 
 
 def open_test(page, i):
@@ -151,6 +151,7 @@ def main():
         page.click('#sheet-close')
         # Ensayo antes de presentar
         page.click('#btn-settings'); page.wait_for_selector('#sheet:not([hidden])')
+        page.evaluate("document.querySelector('#btn-ensayo').closest('details').open = true")  # dentro de «Para el equipo» (PR #8)
         page.click('#btn-ensayo')
         page.wait_for_function("[...document.querySelectorAll('#ensayo-out li')].some(li => li.textContent.includes('Pantalla'))", timeout=120000)
         items = page.evaluate("[...document.querySelectorAll('#ensayo-out li')].map(li => li.className + ' ' + li.textContent)")
@@ -231,7 +232,7 @@ def main():
         sp.fill('#onb-age-num', '45')
         sp.click('#sex-pills .pill:has-text("Mujer")')
         sp.click('#btn-onb')
-        sp.wait_for_selector('#scr-hub:not([hidden])')
+        sp.wait_for_selector('#scr-hoy:not([hidden])')
         open_test(sp, 1)
         sp.click('#btn-demo')
         sp.wait_for_selector('#btn-start:not([hidden])')

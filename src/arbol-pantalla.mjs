@@ -1,25 +1,16 @@
 /* ====================================================================
    FitGram — pantalla del árbol de habilidades (la lógica está en arbol.mjs).
-   Se guarda aparte de las evaluaciones, en su propia clave de localStorage.
+   Se guarda aparte de las evaluaciones (aplicacion/estado.mjs → arbol).
    ==================================================================== */
 
 import * as Ar from './arbol.mjs';
 import { $, esc } from './utiles.mjs';
 
-const CLAVE = 'fitgram-arbol-v1';
-const CLAVE_EN = 'fitgram-arbol-en';
-
-let app = { show: () => {}, abrirJuego: () => {}, probarDominio: () => {} };
+let app = { show: () => {}, abrirJuego: () => {}, probarDominio: () => {}, arbol: null };
+/** arbol: dónde se guarda (aplicacion/estado.mjs → arbol). */
 function conectarArbol(a) { app = a; }
-
-function leer() {
-  try { return new Set(JSON.parse(localStorage.getItem(CLAVE) || '[]')); } catch { return new Set(); }
-}
-/** Cuándo cambió el árbol (ms): al sincronizar gana el lado que lo cambió último. */
-const leerEn = () => Number(localStorage.getItem(CLAVE_EN)) || 0;
-function guardar(d, en = Date.now()) {
-  try { localStorage.setItem(CLAVE, JSON.stringify([...d])); localStorage.setItem(CLAVE_EN, String(en)); } catch { /* sin almacenamiento */ }
-}
+const leer = () => app.arbol.leer();
+const guardar = (d) => app.arbol.guardar(d);
 
 const Arbol = {
   rama: 'empuje',
@@ -104,4 +95,4 @@ const Arbol = {
   },
 };
 
-export { Arbol, conectarArbol, leer, leerEn, guardar, CLAVE, CLAVE_EN };
+export { Arbol, conectarArbol };

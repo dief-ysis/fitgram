@@ -24,8 +24,11 @@ import { Game, conectarJuego, diasJugados } from './modo-juego.mjs';
 import { estadoDelDia, avisoEvaluacion, fechaLocal } from './racha.mjs';
 import * as Ar from './arbol.mjs';
 import { Arbol, conectarArbol } from './arbol-pantalla.mjs';
-import * as ArP from './arbol-pantalla.mjs';
-import * as Nube from './nube.mjs';
+import { crearAlmacen } from './infra/almacen.mjs';
+import { crearCliente } from './infra/servidor.mjs';
+import { crearEstado } from './aplicacion/estado.mjs';
+import { crearCuenta } from './aplicacion/cuenta.mjs';
+import { conectarCuenta, bindCuenta, pedirSync, cancelarSync } from './ui/cuenta-pantalla.mjs';
 import { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } from './validacion-pantalla.mjs';
 /**
  * Con qué reglas cuenta esta copia de la app: los umbrales, el suavizado y el
@@ -40,11 +43,9 @@ const REGLAS = huellaDe({ ex: EX_CONFIG, sk: SKELETON_CONFIG, cod: codigoDeConte
 import { AGE_RANGE, coversAge } from './norms.mjs';
 /* ------------------------------------------------------------------ configuración */
 
-const STORE_KEY = 'fitgram.v0';
 const ARM_HOLD_MS = 300;
 /** Un cuadro malo suelto durante la espera de la posición se tolera si dura a lo más esto. */
 const ARM_GAP_MS = 250; // cuánto hay que estar en la posición de partida para que empiece la prueba
-const DEFAULT_SETTINGS = Object.freeze({ voice: true, angles: true, model: 'auto', facing: 'user', show3d: true, valid: false, tiltCorrection: true, grabarVideo: false, mostrarJuego: true, silueta: true });
 
 
 /** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
@@ -57,36 +58,19 @@ function modeloEfectivo() {
 const LENTO_MS = 70;
 /* ------------------------------------------------------------------ utilidades */
 
-function loadStore() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY) || 'null') || {}; } catch { return {}; }
-}
-function saveStore() {
-  if (S.stand) return; // modo stand: no se escribe nada en este teléfono
-  try { localStorage.setItem(STORE_KEY, JSON.stringify({ profile: S.profile, results: S.results, history: S.history, settings: S.settings, borrados: S.borrados })); } catch { /* storage unavailable */ }
-}
-
 /* ------------------------------------------------------------------ voz y sonido */
 
 /* ------------------------------------------------------------------ motor de pose (MediaPipe Tasks Vision) */
 
 /* ------------------------------------------------------------------ estado */
 
-const stored = loadStore();
-const restored = Hist.migrateStore(stored, TODAS);
-const S = {
-  profile: stored.profile || { age: null, sex: null },
-  // `history` es la fuente: la serie completa de cada prueba.
-  // `results` es solo el ultimo de cada serie, porque las pantallas ya lo usan asi.
-  history: restored.history,
-  results: restored.results,
-  settings: Object.assign({}, DEFAULT_SETTINGS, stored.settings || {}),
-  valid: loadValid(), // mediciones del modo validación, en su propia llave
-  borrados: stored.borrados || [], // mediciones borradas («prueba|fecha»), para que la sincronización no las traiga de vuelta
-  screen: null,
-  stand: false, // modo stand: efímero, no toca el almacenamiento
-  test: null,
-  last: null, // última prueba terminada, para la pantalla de resultado
-};
+// El estado y su guardado viven en aplicacion/estado.mjs; la cuenta, en aplicacion/cuenta.mjs. Aquí solo se arman
+// con los adaptadores reales (localStorage, fetch).
+const almacen = crearAlmacen();
+const Est = crearEstado(almacen, TODAS);
+const S = Est.S;
+S.valid = loadValid(); // mediciones del modo validación, en su propia llave
+const Cuenta = crearCuenta(almacen, crearCliente);
 
 /* ------------------------------------------------------------------ clasificación */
 
@@ -243,7 +227,7 @@ function renderHoy() {
   const dia = estadoDelDia(diasJugados(), fechaLocal());
   $('hoy-titulo').textContent = dia.titulo;
   $('hoy-detalle').textContent = dia.detalle;
-  const dom = ArP.leer(), arb = Ar.resumen(dom);
+  const dom = Est.arbol.leer(), arb = Ar.resumen(dom);
   // El próximo ejercicio por dominar: el primero disponible de la rama que se estaba mirando, si no de cualquiera.
   const ramas = [Arbol.rama, ...Object.keys(Ar.RAMAS).filter((r) => r !== Arbol.rama)];
   let sig = null;
@@ -1064,7 +1048,7 @@ const Runner = {
     if (Engine.variant !== 'full' || Engine.loading || this.detectMs.length < 30) return;
     const prom = this.detectMs.reduce((a, b) => a + b, 0) / this.detectMs.length;
     if (prom <= LENTO_MS) return;
-    S.settings.autoLento = true; saveStore();
+    S.settings.autoLento = true; Est.guardar();
     this.detectMs = [];
     Engine.load('lite', () => {})
       .then(() => { $('engine-info').textContent = Engine.info(); this.cue({ level: 'warn', msg: 'Iba lento: cambié al modelo rápido' }); })
@@ -1443,14 +1427,14 @@ const Runner = {
       // Prueba de dominio: no es una evaluación (no va al historial ni a los baremos). La demostración no cuenta.
       const logrado = value >= dom.meta && this.mode !== 'demo';
       if (logrado) {
-        const d = ArP.leer();
-        if (!d.has(dom.id)) { ArP.guardar(Ar.alternar(dom.id, d)); pedirSync(); }
+        const d = Est.arbol.leer();
+        if (!d.has(dom.id)) { Est.arbol.guardar(Ar.alternar(dom.id, d)); pedirSync(); }
       }
       result.dominio = { ...dom, logrado };
     } else if (this.mode !== 'demo') {
       S.history = Hist.pushResult(S.history, this.test, result, TODAS);
       S.results = Hist.latestMap(S.history, TODAS);
-      saveStore();
+      Est.guardar();
       pedirSync();
     }
     S.last = { test: this.test, result, rec: this.rec, demo: this.mode === 'demo', video: null };
@@ -1857,7 +1841,7 @@ function seedDemoHistory(target = 'profile') {
   S.history = demoHistory();
   S.results = Hist.latestMap(S.history, ORDER);
   S.last = null;
-  saveStore();
+  Est.guardar();
   if (ORDER.includes(target)) { S.test = target; show('result'); renderResult(target); return; }
   show(target === 'hub' ? 'hub' : 'profile');
 }
@@ -2210,7 +2194,7 @@ function renderSettings() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'pill'; b.textContent = l;
     b.setAttribute('aria-pressed', String(S.settings.model === k));
-    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; saveStore(); renderSettings(); });   // elegir de nuevo vuelve a medir
+    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; Est.guardar(); renderSettings(); });   // elegir de nuevo vuelve a medir
     box.appendChild(b);
   }
   $('engine-info').textContent = Engine.info();
@@ -2220,7 +2204,7 @@ function renderSettings() {
 
 function bind() {
   $('brand').addEventListener('click', () => (S.profile.age && S.profile.sex ? show('hoy') : show('onb')));
-  $('btn-onb').addEventListener('click', () => { S.settings.welcomed = true; saveStore(); show('hoy'); });
+  $('btn-onb').addEventListener('click', () => { S.settings.welcomed = true; Est.guardar(); show('hoy'); });
   for (const b of $('tabs').querySelectorAll('button')) b.addEventListener('click', () => show(b.dataset.tab));
   $('btn-intro-back').addEventListener('click', () => show(S.dominio ? 'arbol' : 'hub'));
   $('btn-live').addEventListener('click', () => { Sensors.requestPermission(); Voice.unlock(); Sound.unlock(); Runner.open(S.test, 'live'); });
@@ -2237,20 +2221,20 @@ function bind() {
   $('btn-cancel').addEventListener('click', () => { Runner.teardown(); openIntro(S.test); });
   $('btn-close').addEventListener('click', () => { Runner.teardown(); openIntro(S.test); });
   $('btn-flip').addEventListener('click', async () => {
-    S.settings.facing = S.settings.facing === 'user' ? 'environment' : 'user'; saveStore();
+    S.settings.facing = S.settings.facing === 'user' ? 'environment' : 'user'; Est.guardar();
     try { await Runner.startCamera(); Runner.veil(null); } catch (e) { Runner.fail(e); }
   });
-  $('btn-3d').addEventListener('click', () => { S.settings.show3d = !S.settings.show3d; saveStore(); Runner.setup3D(); Runner.resize(); });
+  $('btn-3d').addEventListener('click', () => { S.settings.show3d = !S.settings.show3d; Est.guardar(); Runner.setup3D(); Runner.resize(); });
   $('btn-settings').addEventListener('click', () => { renderSettings(); $('sheet').hidden = false; $('sheet-close').focus(); });
   $('sheet-close').addEventListener('click', () => { $('sheet').hidden = true; });
   $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').hidden = true; });
-  $('set-voice').addEventListener('change', (e) => { S.settings.voice = e.target.checked; saveStore(); });
-  $('set-angles').addEventListener('change', (e) => { S.settings.angles = e.target.checked; saveStore(); });
-  $('set-calidad').addEventListener('change', (e) => { S.settings.calidad = e.target.checked; saveStore(); });
-  $('set-grabar').addEventListener('change', (e) => { S.settings.grabarVideo = e.target.checked; saveStore(); });
+  $('set-voice').addEventListener('change', (e) => { S.settings.voice = e.target.checked; Est.guardar(); });
+  $('set-angles').addEventListener('change', (e) => { S.settings.angles = e.target.checked; Est.guardar(); });
+  $('set-calidad').addEventListener('change', (e) => { S.settings.calidad = e.target.checked; Est.guardar(); });
+  $('set-grabar').addEventListener('change', (e) => { S.settings.grabarVideo = e.target.checked; Est.guardar(); });
   $('btn-ensayo').addEventListener('click', () => Ensayo.run());
-  $('set-silueta').addEventListener('change', (e) => { S.settings.silueta = e.target.checked; saveStore(); });
-  $('set-juego').addEventListener('change', (e) => { S.settings.mostrarJuego = e.target.checked; saveStore(); if (S.screen === 'hub') renderHub(); if (S.screen === 'hoy') renderHoy(); $('btn-entrenar-juego').hidden = !S.settings.mostrarJuego; });
+  $('set-silueta').addEventListener('change', (e) => { S.settings.silueta = e.target.checked; Est.guardar(); });
+  $('set-juego').addEventListener('change', (e) => { S.settings.mostrarJuego = e.target.checked; Est.guardar(); if (S.screen === 'hub') renderHub(); if (S.screen === 'hoy') renderHoy(); $('btn-entrenar-juego').hidden = !S.settings.mostrarJuego; });
   const guardarMsg = (t) => { $('res-guardar-msg').textContent = t; };
   $('btn-save-video').addEventListener('click', async () => {
     const v = S.last?.video;
@@ -2287,7 +2271,7 @@ function bind() {
     const ok = await guardarArchivo(nombreArchivo(TESTS[L.test].name, 'esqueleto', 'json'), new Blob([JSON.stringify(datos)], { type: 'application/json' }));
     guardarMsg(ok ? 'Listo. Mándaselo al equipo por el medio que prefieras.' : '');
   });
-  $('set-tilt').addEventListener('change', (e) => { S.settings.tiltCorrection = e.target.checked; saveStore(); });
+  $('set-tilt').addEventListener('change', (e) => { S.settings.tiltCorrection = e.target.checked; Est.guardar(); });
   $('btn-probe').addEventListener('click', async () => {
     const out = $('probe-out');
     out.textContent = 'Escuchando los sensores 1,5 s… deja el teléfono quieto.';
@@ -2345,7 +2329,7 @@ function bind() {
     renderOnb();
   });
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, touchStandIdle, { passive: true });
-  $('set-valid').addEventListener('change', (e) => { S.settings.valid = e.target.checked; saveStore(); renderSettings(); });
+  $('set-valid').addEventListener('change', (e) => { S.settings.valid = e.target.checked; Est.guardar(); renderSettings(); });
   $('btn-open-valid').addEventListener('click', () => { $('sheet').hidden = true; show('valid'); });
   bindValid();
   $('btn-engine-test').addEventListener('click', async () => {
@@ -2369,7 +2353,7 @@ function bind() {
     S.history = Hist.removeResult(S.history, t, d);
     S.results = Hist.latestMap(S.history, TODAS);
     S.borrados = [...S.borrados, `${t}|${d}`];
-    saveStore();
+    Est.guardar();
     renderProfile();
     pedirSync();
   });
@@ -2379,13 +2363,10 @@ function bind() {
   $('btn-reset').addEventListener('click', () => { $('reset-confirm').hidden = false; });
   $('btn-reset-no').addEventListener('click', () => { $('reset-confirm').hidden = true; });
   $('btn-reset-yes').addEventListener('click', () => {
-    const c = leerCuenta();
-    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
-    clearTimeout(syncPendiente);
-    try { for (const k of [STORE_KEY, ArP.CLAVE, ArP.CLAVE_EN, CLAVE_CUENTA]) localStorage.removeItem(k); } catch { /* ignore */ }
-    S.profile = { age: null, sex: null }; S.results = {}; S.history = Hist.emptyHistory(ORDER); S.last = null; S.borrados = [];
-    // «Borrar todos mis datos» incluye los ajustes (HU-38): vuelven a los de fábrica.
-    S.settings = Object.assign({}, DEFAULT_SETTINGS);
+    // También el árbol y la sesión de la cuenta: si no, la sincronización lo traería todo de vuelta.
+    cancelarSync();
+    Cuenta.salir();
+    Est.borrarTodo(ORDER); // incluye los ajustes (HU-38): vuelven a los de fábrica
     $('reset-confirm').hidden = true;
     renderOnb(); show('onb');
   });
@@ -2429,108 +2410,16 @@ function avisarErrorSuelto(origen, e) {
     : msg;
 }
 
-/* ------------------------------------------------------------------ cuenta (backend en Go, opcional) */
-
-const CLAVE_CUENTA = 'fitgram-cuenta-v1';
-/** El servidor de FitGram (en casa de David, publicado con Tailscale Funnel). */
-const SERVIDOR = 'https://fitgram-server.tail913f2e.ts.net';
-function leerCuenta() {
-  try { return JSON.parse(localStorage.getItem(CLAVE_CUENTA) || 'null') || {}; } catch { return {}; }
-}
-function guardarCuenta(c) {
-  try { localStorage.setItem(CLAVE_CUENTA, JSON.stringify(c)); } catch { /* sin almacenamiento */ }
-}
-
-function renderCuenta(msg, mal) {
-  const c = leerCuenta();
-  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || SERVIDOR;
-  const dentro = !!c.token;
-  $('cuenta-form').hidden = dentro;
-  $('cuenta-activa').hidden = !dentro;
-  const e = $('cuenta-estado');
-  e.classList.toggle('warn', !!mal);
-  e.textContent = msg || (dentro ? `Sesión iniciada como ${c.apodo}.${c.sincronizado ? ` Última sincronización: ${new Date(c.sincronizado).toLocaleString('es-CL')}` : ''}` : '');
-}
-
-let syncPendiente = null;
-/** Sincroniza unos segundos después del último cambio, para juntar varios en un envío. */
-function pedirSync() {
-  if (!leerCuenta().token) return;
-  clearTimeout(syncPendiente);
-  syncPendiente = setTimeout(() => sincronizarCuenta(), 3000);
-}
-
-async function sincronizarCuenta() {
-  clearTimeout(syncPendiente);
-  const c = leerCuenta();
-  if (!c.token || !c.servidor) return;
-  if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
-  renderCuenta('Sincronizando…');
-  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()], arbolEn: ArP.leerEn(), borrados: S.borrados };
-  const r = await Nube.sincronizar(Nube.crearCliente(c.servidor), c.token, local, TODAS);
-  if (!r.ok) {
-    if (r.status === 401) { delete c.token; guardarCuenta(c); }
-    renderCuenta(r.error, true);
-    return;
-  }
-  S.profile = r.datos.profile;
-  S.history = r.datos.history;
-  S.results = Hist.latestMap(S.history, TODAS);
-  S.borrados = r.datos.borrados;
-  ArP.guardar(new Set(r.datos.arbol), r.datos.arbolEn);
-  saveStore();
-  guardarCuenta({ ...c, sincronizado: Date.now() });
-  renderCuenta();
-  if (S.screen === 'hoy') renderHoy();
-  if (S.screen === 'hub') renderHub();
-  if (S.screen === 'profile') renderProfile();
-}
-
-async function entrarCuenta(crear) {
-  const servidor = $('cuenta-servidor').value.trim() || SERVIDOR;
-  const apodo = $('cuenta-apodo').value.trim();
-  const clave = $('cuenta-clave').value;
-  if (!/^https?:\/\//.test(servidor)) { renderCuenta('Escribe la dirección del servidor (https://…).', true); return; }
-  renderCuenta(crear ? 'Creando la cuenta…' : 'Entrando…');
-  const cli = Nube.crearCliente(servidor);
-  const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
-  if (!r.ok) { renderCuenta(r.data.error || 'No se pudo.', true); return; }
-  $('cuenta-clave').value = '';
-  guardarCuenta({ servidor, apodo, token: r.data.token });
-  await sincronizarCuenta();
-}
-
-function bindCuenta() {
-  $('cuenta-servidor').addEventListener('change', () => guardarCuenta({ ...leerCuenta(), servidor: $('cuenta-servidor').value.trim() }));
-  $('btn-cuenta-entrar').addEventListener('click', () => entrarCuenta(false));
-  $('btn-cuenta-crear').addEventListener('click', () => entrarCuenta(true));
-  $('btn-cuenta-sync').addEventListener('click', () => sincronizarCuenta());
-  $('btn-cuenta-salir').addEventListener('click', async () => {
-    const c = leerCuenta();
-    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
-    guardarCuenta({ servidor: c.servidor });
-    renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
-  });
-  $('btn-cuenta-borrar').addEventListener('click', async () => {
-    const c = leerCuenta();
-    if (!c.token || !window.confirm(`¿Borrar la cuenta ${c.apodo} y todo lo guardado en el servidor? No se puede deshacer. Lo de este teléfono se queda.`)) return;
-    clearTimeout(syncPendiente);
-    const r = await Nube.crearCliente(c.servidor).borrarCuenta(c.token);
-    if (!r.ok && r.status !== 401) { renderCuenta(r.data.error || 'No se pudo borrar la cuenta. Intenta de nuevo.', true); return; }
-    guardarCuenta({ servidor: c.servidor });
-    renderCuenta('Cuenta borrada del servidor. Tus datos siguen en este teléfono.');
-  });
-  renderCuenta();
-  // Al abrir la app trae lo que haya en el servidor; al salir de ella, sube lo pendiente.
-  if (navigator.onLine !== false) sincronizarCuenta();
-  document.addEventListener('visibilitychange', () => { if (document.hidden && syncPendiente) sincronizarCuenta(); });
-}
-
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
-  conectarArbol({ show, probarDominio, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); }, alCambiar: () => pedirSync() });
-  conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
+  conectarArbol({ show, probarDominio, arbol: Est.arbol, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); }, alCambiar: () => pedirSync() });
+  conectarValidacion({ S, saveStore: Est.guardar, arbolGuardado: Est.arbol, show, hasDemoData, resultText });
+  conectarCuenta({ estado: Est, cuenta: Cuenta, pruebas: TODAS, alSincronizar: () => {
+    if (S.screen === 'hoy') renderHoy();
+    if (S.screen === 'hub') renderHub();
+    if (S.screen === 'profile') renderProfile();
+  } });
   Voice.init();
   bind();
   bindCuenta();

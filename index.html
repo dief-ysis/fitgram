@@ -1006,6 +1006,261 @@ function crearObjeto(tipo, opciones = {}) {
 
 return { llamar, crearObjeto };
 })();
+// ---- dominio/nube.mjs ----
+__mods["dominio/nube"] = (() => {
+/* ====================================================================
+   FitGram — reglas para combinar el avance del teléfono con el del servidor.
+   Viven en el núcleo en Rust (nucleo/src/nube.rs); esto es la puerta en JS.
+   ==================================================================== */
+
+const { llamar } = __mods["nucleo"];
+
+/** Junta dos historiales: une las series de cada prueba sin repetir resultados de la misma fecha. */
+const juntarHistorial = (a, b, order) => llamar('nube.juntarHistorial', a ?? null, b ?? null, order);
+
+/**
+ * Combina lo del teléfono con lo del servidor. El historial se une menos lo borrado; el árbol viene del lado que
+ * lo cambió último; del perfil manda el del teléfono si tiene datos.
+ */
+const combinar = (local, remoto, order) => llamar('nube.combinar', { ...local, arbol: local?.arbol ? [...local.arbol] : [] }, remoto ?? null, order);
+
+return { combinar, juntarHistorial };
+})();
+// ---- aplicacion/cuenta.mjs ----
+__mods["aplicacion/cuenta"] = (() => {
+/* ====================================================================
+   FitGram — cuenta y sincronización con el backend en Go (opcional).
+
+   Caso de uso: recibe el `almacen` (dónde se guarda la sesión) y
+   `crearCliente` (cómo se habla con el servidor). La app sigue funcionando sin
+   cuenta y sin internet. El servidor guarda un documento por persona con un
+   número de versión; si otro dispositivo guardó antes responde 409, y aquí se
+   combinan los dos sin perder nada (dominio/nube.mjs).
+   ==================================================================== */
+
+const { combinar } = __mods["dominio/nube"];
+
+const CLAVE_CUENTA = 'fitgram-cuenta-v1';
+/** El servidor de FitGram (en casa de David, publicado con Tailscale Funnel). */
+const SERVIDOR = 'https://fitgram-server.tail913f2e.ts.net';
+
+/**
+ * Baja lo del servidor, lo combina con lo local y sube el resultado.
+ * Si otro dispositivo guardó entremedio (409), combina otra vez con lo último y reintenta una vez.
+ * @returns {Promise<{ok:boolean, datos?:object, version?:number, error?:string, status?:number}>}
+ */
+async function sincronizar(cliente, token, local, order) {
+  const r = await cliente.leer(token);
+  if (!r.ok) return { ok: false, status: r.status, error: r.data.error || 'No se pudo leer tu avance.' };
+  let version = Number(r.data.version) || 0;
+  let datos = combinar(local, r.data.datos, order);
+  for (let intento = 0; intento < 2; intento++) {
+    const g = await cliente.guardar(token, version, datos);
+    if (g.ok) return { ok: true, datos, version: Number(g.data.version) };
+    if (g.status !== 409) return { ok: false, status: g.status, error: g.data.error || 'No se pudo guardar tu avance.' };
+    const actual = g.data.actual || {};
+    version = Number(actual.version) || 0;
+    datos = combinar(datos, actual.datos, order);
+  }
+  return { ok: false, status: 409, error: 'Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.' };
+}
+
+function crearCuenta(almacen, crearCliente) {
+  const leer = () => almacen.leer(CLAVE_CUENTA, {}) || {};
+  const guardar = (c) => almacen.escribir(CLAVE_CUENTA, c);
+
+  /** Crea la cuenta o entra a una que existe; si sale bien, deja la sesión guardada. */
+  async function entrar({ servidor, apodo, clave, crear }) {
+    if (!/^https?:\/\//.test(servidor)) return { ok: false, error: 'Escribe la dirección del servidor (https://…).' };
+    const cli = crearCliente(servidor);
+    const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
+    if (!r.ok) return { ok: false, error: r.data.error || 'No se pudo.' };
+    guardar({ servidor, apodo, token: r.data.token });
+    return { ok: true };
+  }
+
+  /** Cierra la sesión en el teléfono (y en el servidor si responde: si no, el token vence solo). */
+  function salir() {
+    const c = leer();
+    if (c.token) crearCliente(c.servidor).salir(c.token);
+    guardar({ servidor: c.servidor });
+  }
+
+  /** Borra la cuenta y todo lo suyo en el servidor. Lo del teléfono se queda. */
+  async function borrar() {
+    const c = leer();
+    if (!c.token) return { ok: false, error: 'No hay sesión iniciada.' };
+    const r = await crearCliente(c.servidor).borrarCuenta(c.token);
+    if (!r.ok && r.status !== 401) return { ok: false, error: r.data.error || 'No se pudo borrar la cuenta. Intenta de nuevo.' };
+    guardar({ servidor: c.servidor });
+    return { ok: true };
+  }
+
+  /** Sincroniza `local`. Si la sesión venció (401), la olvida. */
+  async function sincronizarAhora(local, order) {
+    const c = leer();
+    if (!c.token || !c.servidor) return { ok: false, sinSesion: true };
+    const r = await sincronizar(crearCliente(c.servidor), c.token, local, order);
+    if (!r.ok && r.status === 401) { delete c.token; guardar(c); }
+    if (r.ok) guardar({ ...c, sincronizado: Date.now() });
+    return r;
+  }
+
+  /** Cambia el servidor sin tocar la sesión. */
+  const usarServidor = (servidor) => guardar({ ...leer(), servidor });
+
+  return { leer, usarServidor, entrar, salir, borrar, sincronizar: sincronizarAhora };
+}
+
+return { crearCuenta, sincronizar, SERVIDOR, CLAVE_CUENTA };
+})();
+// ---- history.mjs ----
+__mods["history"] = (() => {
+/* ====================================================================
+   FitGram v0 — historial de evaluaciones.
+
+   El resto de la app guardaba un solo resultado por prueba y lo
+   sobreescribia al repetirla, asi que no habia con que comparar. Aqui vive
+   la serie: cada prueba es una lista de resultados ordenada por fecha.
+
+   La logica vive en el nucleo en Rust (nucleo/src/historial.rs). Aqui
+   queda la misma API de siempre; solo toCSV calcula en JS las descripciones,
+   porque recibe una funcion.
+
+   Vocabulario:
+     resultado  una corrida guardada: { value, date, invalid, profile, ... }
+     serie      todos los resultados de una prueba, del mas viejo al mas nuevo
+     historial  { pushup: serie, squat: serie, plank: serie }
+     vuelta     la n-esima vez que se hace cada prueba; la vuelta 1 es la
+                primera evaluacion completa, la 2 la de las 4 semanas siguientes
+   ==================================================================== */
+
+const { llamar } = __mods["nucleo"];
+
+const { MAX_PER_TEST, CYCLE_DAYS } = llamar('historial.constantes');
+const h = (f) => (...args) => llamar(`historial.${f}`, ...args.map((a) => a ?? null));
+
+const emptyHistory = h('emptyHistory');
+/** Normaliza: descarta inválidos, ordena por fecha, corta en el tope y deja el log solo en la última entrada. */
+const trim = h('trim');
+const latestOf = h('latestOf');
+/** El ultimo resultado de cada prueba, con la forma que el resto de la app ya espera. */
+const latestMap = h('latestMap');
+/** Lee lo guardado en el telefono, venga de la version con serie o de la que guardaba un solo resultado. */
+const migrateStore = h('migrateStore');
+/** Agrega un resultado sin tocar el historial que recibe. */
+const pushResult = h('pushResult');
+const bestOf = h('bestOf');
+/** Lo que cambio entre la ultima medicion y la anterior; null la primera vez. */
+const deltaOf = h('deltaOf');
+/** Por qué dos mediciones no se pueden comparar ('protocolo' | 'reglas'), o null. */
+const noComparable = h('noComparable');
+/** Las evaluaciones agrupadas: la vuelta n toma la n-esima medicion de cada prueba. */
+const roundsOf = h('roundsOf');
+/** Cuanto falta (o hace cuanto se paso) para la siguiente evaluacion. */
+const dueInfo = (history, order, now = new Date()) => llamar('historial.dueInfo', history ?? null, order, now.getTime());
+/** Una linea en castellano con el cambio. Sin adjetivos: el numero y los dias. */
+const deltaText = h('deltaText');
+/** Puntos para el grafico de una prueba: x repartido parejo, y segun el valor. */
+const sparkPoints = h('sparkPoints');
+/** Quita una medición (por prueba y fecha exacta). Devuelve un historial nuevo. */
+const removeResult = h('removeResult');
+
+/**
+ * El historial personal en CSV (separador ;, coma decimal: Excel en Chile).
+ * `describe(test, r)` entrega { categoria, tabla, banda, unidad } (lo pone la app,
+ * que es la que sabe clasificar).
+ */
+function toCSV(history, order, describe = () => ({})) {
+  const desc = {};
+  for (const t of order) desc[t] = (history?.[t] || []).map((r) => describe(t, r) || {});
+  return llamar('historial.toCSV', history ?? null, order, desc);
+}
+
+return { removeResult, toCSV, noComparable, MAX_PER_TEST, CYCLE_DAYS, emptyHistory, trim, latestOf, latestMap,
+  migrateStore, pushResult, bestOf, deltaOf, roundsOf, dueInfo, deltaText, sparkPoints };
+})();
+// ---- aplicacion/estado.mjs ----
+__mods["aplicacion/estado"] = (() => {
+/* ====================================================================
+   FitGram — el estado de la app y su guardado en el teléfono.
+
+   Caso de uso: no toca localStorage directamente, recibe un `almacen`
+   (infra/almacen.mjs). Guarda tres cosas, cada una en su clave:
+     datos     perfil, historial, ajustes y mediciones borradas ('fitgram.v0')
+     árbol     ejercicios dominados y cuándo cambió (para sincronizar)
+   En modo stand (S.stand) no se escriben los datos: el teléfono es prestado.
+   ==================================================================== */
+
+const Hist = __mods["history"];
+
+const CLAVES = Object.freeze({ datos: 'fitgram.v0', arbol: 'fitgram-arbol-v1', arbolEn: 'fitgram-arbol-en' });
+
+const AJUSTES_DE_FABRICA = Object.freeze({ voice: true, angles: true, model: 'auto', facing: 'user', show3d: true, valid: false,
+  tiltCorrection: true, grabarVideo: false, mostrarJuego: true, silueta: true });
+
+/**
+ * @param almacen  { leer, escribir, borrar } (infra/almacen.mjs)
+ * @param pruebas  las pruebas del historial (pruebas.mjs: TODAS)
+ */
+function crearEstado(almacen, pruebas) {
+  const guardado = almacen.leer(CLAVES.datos, {}) || {};
+  const migrado = Hist.migrateStore(guardado, pruebas);
+  const S = {
+    profile: guardado.profile || { age: null, sex: null },
+    // `history` es la fuente: la serie completa de cada prueba.
+    // `results` es solo el ultimo de cada serie, porque las pantallas ya lo usan asi.
+    history: migrado.history,
+    results: migrado.results,
+    settings: Object.assign({}, AJUSTES_DE_FABRICA, guardado.settings || {}),
+    borrados: guardado.borrados || [], // mediciones borradas («prueba|fecha»), para que la sincronización no las traiga de vuelta
+    valid: [], // mediciones del modo validación: las carga su pantalla, en su propia llave
+    screen: null,
+    stand: false, // modo stand: efímero, no toca el almacenamiento
+    test: null,
+    last: null, // última prueba terminada, para la pantalla de resultado
+  };
+
+  function guardar() {
+    if (S.stand) return; // modo stand: no se escribe nada en este teléfono
+    almacen.escribir(CLAVES.datos, { profile: S.profile, results: S.results, history: S.history, settings: S.settings, borrados: S.borrados });
+  }
+
+  const arbol = {
+    leer: () => new Set(almacen.leer(CLAVES.arbol, [])),
+    /** Cuándo cambió el árbol (ms): al sincronizar gana el lado que lo cambió último. */
+    en: () => Number(almacen.leer(CLAVES.arbolEn, 0)) || 0,
+    guardar(dominados, en = Date.now()) {
+      almacen.escribir(CLAVES.arbol, [...dominados]);
+      almacen.escribir(CLAVES.arbolEn, en);
+    },
+  };
+
+  /** «Borrar todos mis datos»: perfil, historial, ajustes (vuelven a los de fábrica) y árbol. */
+  function borrarTodo(orden) {
+    almacen.borrar(CLAVES.datos, CLAVES.arbol, CLAVES.arbolEn);
+    Object.assign(S, { profile: { age: null, sex: null }, results: {}, history: Hist.emptyHistory(orden), last: null, borrados: [],
+      settings: Object.assign({}, AJUSTES_DE_FABRICA) });
+  }
+
+  /** Lo que se sube al servidor. */
+  const paraSincronizar = () => ({ profile: S.profile, history: S.history, arbol: [...arbol.leer()], arbolEn: arbol.en(), borrados: S.borrados });
+
+  /** Aplica lo que volvió del servidor ya combinado. */
+  function aplicarSincronizado(datos, pruebasTodas) {
+    S.profile = datos.profile;
+    S.history = datos.history;
+    S.results = Hist.latestMap(S.history, pruebasTodas);
+    S.borrados = datos.borrados;
+    arbol.guardar(new Set(datos.arbol), datos.arbolEn);
+    guardar();
+  }
+
+  return { S, guardar, arbol, borrarTodo, paraSincronizar, aplicarSincronizado };
+}
+
+return { crearEstado, CLAVES, AJUSTES_DE_FABRICA };
+})();
 // ---- arbol.mjs ----
 __mods["arbol"] = (() => {
 /* ====================================================================
@@ -1076,26 +1331,17 @@ return { $, esc, num, mmss, deg, clamp, sexLabel };
 __mods["arbol-pantalla"] = (() => {
 /* ====================================================================
    FitGram — pantalla del árbol de habilidades (la lógica está en arbol.mjs).
-   Se guarda aparte de las evaluaciones, en su propia clave de localStorage.
+   Se guarda aparte de las evaluaciones (aplicacion/estado.mjs → arbol).
    ==================================================================== */
 
 const Ar = __mods["arbol"];
 const { $, esc } = __mods["utiles"];
 
-const CLAVE = 'fitgram-arbol-v1';
-const CLAVE_EN = 'fitgram-arbol-en';
-
-let app = { show: () => {}, abrirJuego: () => {}, probarDominio: () => {} };
+let app = { show: () => {}, abrirJuego: () => {}, probarDominio: () => {}, arbol: null };
+/** arbol: dónde se guarda (aplicacion/estado.mjs → arbol). */
 function conectarArbol(a) { app = a; }
-
-function leer() {
-  try { return new Set(JSON.parse(localStorage.getItem(CLAVE) || '[]')); } catch { return new Set(); }
-}
-/** Cuándo cambió el árbol (ms): al sincronizar gana el lado que lo cambió último. */
-const leerEn = () => Number(localStorage.getItem(CLAVE_EN)) || 0;
-function guardar(d, en = Date.now()) {
-  try { localStorage.setItem(CLAVE, JSON.stringify([...d])); localStorage.setItem(CLAVE_EN, String(en)); } catch { /* sin almacenamiento */ }
-}
+const leer = () => app.arbol.leer();
+const guardar = (d) => app.arbol.guardar(d);
 
 const Arbol = {
   rama: 'empuje',
@@ -1180,7 +1426,7 @@ const Arbol = {
   },
 };
 
-return { Arbol, conectarArbol, leer, leerEn, guardar, CLAVE, CLAVE_EN };
+return { Arbol, conectarArbol };
 })();
 // ---- calidad.mjs ----
 __mods["calidad"] = (() => {
@@ -1864,71 +2110,80 @@ function queFalta(jn, test, variant = 'toes') {
 
 return { EX_CONFIG, createAnalyzer, huellaDe, normalizarCodigo, codigoDeConteo, vistaDeFrente, queFalta };
 })();
-// ---- history.mjs ----
-__mods["history"] = (() => {
+// ---- infra/almacen.mjs ----
+__mods["infra/almacen"] = (() => {
 /* ====================================================================
-   FitGram v0 — historial de evaluaciones.
+   FitGram — almacenamiento en el teléfono (adaptador de localStorage).
 
-   El resto de la app guardaba un solo resultado por prueba y lo
-   sobreescribia al repetirla, asi que no habia con que comparar. Aqui vive
-   la serie: cada prueba es una lista de resultados ordenada por fecha.
-
-   La logica vive en el nucleo en Rust (nucleo/src/historial.rs). Aqui
-   queda la misma API de siempre; solo toCSV calcula en JS las descripciones,
-   porque recibe una funcion.
-
-   Vocabulario:
-     resultado  una corrida guardada: { value, date, invalid, profile, ... }
-     serie      todos los resultados de una prueba, del mas viejo al mas nuevo
-     historial  { pushup: serie, squat: serie, plank: serie }
-     vuelta     la n-esima vez que se hace cada prueba; la vuelta 1 es la
-                primera evaluacion completa, la 2 la de las 4 semanas siguientes
+   La única puerta a localStorage para las capas de adentro: ellas reciben
+   este objeto y no saben dónde se guarda. Todo se guarda como JSON. Si el
+   almacenamiento falla (memoria llena, navegación privada), leer devuelve el
+   valor por defecto y escribir devuelve false, sin lanzar.
    ==================================================================== */
 
-const { llamar } = __mods["nucleo"];
-
-const { MAX_PER_TEST, CYCLE_DAYS } = llamar('historial.constantes');
-const h = (f) => (...args) => llamar(`historial.${f}`, ...args.map((a) => a ?? null));
-
-const emptyHistory = h('emptyHistory');
-/** Normaliza: descarta inválidos, ordena por fecha, corta en el tope y deja el log solo en la última entrada. */
-const trim = h('trim');
-const latestOf = h('latestOf');
-/** El ultimo resultado de cada prueba, con la forma que el resto de la app ya espera. */
-const latestMap = h('latestMap');
-/** Lee lo guardado en el telefono, venga de la version con serie o de la que guardaba un solo resultado. */
-const migrateStore = h('migrateStore');
-/** Agrega un resultado sin tocar el historial que recibe. */
-const pushResult = h('pushResult');
-const bestOf = h('bestOf');
-/** Lo que cambio entre la ultima medicion y la anterior; null la primera vez. */
-const deltaOf = h('deltaOf');
-/** Por qué dos mediciones no se pueden comparar ('protocolo' | 'reglas'), o null. */
-const noComparable = h('noComparable');
-/** Las evaluaciones agrupadas: la vuelta n toma la n-esima medicion de cada prueba. */
-const roundsOf = h('roundsOf');
-/** Cuanto falta (o hace cuanto se paso) para la siguiente evaluacion. */
-const dueInfo = (history, order, now = new Date()) => llamar('historial.dueInfo', history ?? null, order, now.getTime());
-/** Una linea en castellano con el cambio. Sin adjetivos: el numero y los dias. */
-const deltaText = h('deltaText');
-/** Puntos para el grafico de una prueba: x repartido parejo, y segun el valor. */
-const sparkPoints = h('sparkPoints');
-/** Quita una medición (por prueba y fecha exacta). Devuelve un historial nuevo. */
-const removeResult = h('removeResult');
-
-/**
- * El historial personal en CSV (separador ;, coma decimal: Excel en Chile).
- * `describe(test, r)` entrega { categoria, tabla, banda, unidad } (lo pone la app,
- * que es la que sabe clasificar).
- */
-function toCSV(history, order, describe = () => ({})) {
-  const desc = {};
-  for (const t of order) desc[t] = (history?.[t] || []).map((r) => describe(t, r) || {});
-  return llamar('historial.toCSV', history ?? null, order, desc);
+/** @param {Storage} [ls] el almacenamiento real; en las pruebas, uno falso en memoria. */
+function crearAlmacen(ls = globalThis.localStorage) {
+  return {
+    leer(clave, defecto) {
+      try {
+        const t = ls.getItem(clave);
+        return t == null ? defecto : JSON.parse(t);
+      } catch { return defecto; }
+    },
+    escribir(clave, valor) {
+      try { ls.setItem(clave, JSON.stringify(valor)); return true; } catch { return false; }
+    },
+    borrar(...claves) {
+      for (const k of claves) { try { ls.removeItem(k); } catch { /* sin almacenamiento */ } }
+    },
+  };
 }
 
-return { removeResult, toCSV, noComparable, MAX_PER_TEST, CYCLE_DAYS, emptyHistory, trim, latestOf, latestMap,
-  migrateStore, pushResult, bestOf, deltaOf, roundsOf, dueInfo, deltaText, sparkPoints };
+/** Almacén en memoria, para las pruebas y para lo que no debe tocar el teléfono. */
+function almacenEnMemoria(inicial = {}) {
+  const m = new Map(Object.entries(inicial));
+  return crearAlmacen({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
+}
+
+return { crearAlmacen, almacenEnMemoria };
+})();
+// ---- infra/servidor.mjs ----
+__mods["infra/servidor"] = (() => {
+/* ====================================================================
+   FitGram — cliente HTTP del backend en Go (adaptador de fetch).
+
+   Nunca lanza: un error de red vuelve como { ok: false, status: 0 }. Recibe
+   `fetch` por parámetro para probarlo sin red.
+   ==================================================================== */
+
+/** `base` es la URL del servidor, sin la barra final. */
+function crearCliente(base, fetchFn = (...a) => fetch(...a)) {
+  const url = String(base || '').replace(/\/+$/, '');
+  async function pedir(metodo, ruta, token, cuerpo) {
+    const headers = {};
+    if (cuerpo !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let res;
+    try {
+      res = await fetchFn(url + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+    } catch {
+      return { ok: false, status: 0, data: { error: 'No se pudo conectar con el servidor.' } };
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* sin cuerpo */ }
+    return { ok: res.ok, status: res.status, data: data || {} };
+  }
+  return {
+    registro: (apodo, clave) => pedir('POST', '/api/registro', null, { apodo, clave }),
+    sesion: (apodo, clave) => pedir('POST', '/api/sesion', null, { apodo, clave }),
+    salir: (token) => pedir('DELETE', '/api/sesion', token),
+    leer: (token) => pedir('GET', '/api/avance', token),
+    guardar: (token, version, datos) => pedir('PUT', '/api/avance', token, { version, datos }),
+    borrarCuenta: (token) => pedir('DELETE', '/api/cuenta', token),
+  };
+}
+
+return { crearCliente };
 })();
 // ---- game.mjs ----
 __mods["game"] = (() => {
@@ -4302,83 +4557,6 @@ const fitnessProfile = (partes = {}) => llamar('baremos.fitnessProfile', partes 
 
 return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
 })();
-// ---- nube.mjs ----
-__mods["nube"] = (() => {
-/* ====================================================================
-   FitGram — cuenta y sincronización con el backend en Go (8-dic-2026).
-
-   La app sigue funcionando sin cuenta y sin internet: esto es opcional. El
-   servidor guarda un documento por persona { profile, history, arbol } con un
-   número de versión; si otro dispositivo guardó antes, responde 409 y aquí se
-   combinan los dos sin perder nada.
-
-   Lógica pura y un cliente que recibe `fetch` por parámetro, para probarlo
-   sin red: `node --test test/nube.test.mjs`.
-   ==================================================================== */
-
-const { llamar } = __mods["nucleo"];
-
-// Juntar y combinar viven en el núcleo en Rust (nucleo/src/nube.rs).
-
-/** Junta dos historiales: une las series de cada prueba sin repetir resultados de la misma fecha. */
-const juntarHistorial = (a, b, order) => llamar('nube.juntarHistorial', a ?? null, b ?? null, order);
-
-/**
- * Combina lo del teléfono con lo del servidor. Nada se pierde: historial y
- * árbol se unen; del perfil manda el del teléfono si tiene datos.
- */
-const combinar = (local, remoto, order) => llamar('nube.combinar', { ...local, arbol: local?.arbol ? [...local.arbol] : [] }, remoto ?? null, order);
-
-/** Cliente HTTP mínimo. `base` es la URL del servidor, sin la barra final. */
-function crearCliente(base, fetchFn = (...a) => fetch(...a)) {
-  const url = String(base || '').replace(/\/+$/, '');
-  async function pedir(metodo, ruta, token, cuerpo) {
-    const headers = {};
-    if (cuerpo !== undefined) headers['Content-Type'] = 'application/json';
-    if (token) headers.Authorization = `Bearer ${token}`;
-    let res;
-    try {
-      res = await fetchFn(url + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
-    } catch {
-      return { ok: false, status: 0, data: { error: 'No se pudo conectar con el servidor.' } };
-    }
-    let data = null;
-    try { data = await res.json(); } catch { /* sin cuerpo */ }
-    return { ok: res.ok, status: res.status, data: data || {} };
-  }
-  return {
-    registro: (apodo, clave) => pedir('POST', '/api/registro', null, { apodo, clave }),
-    sesion: (apodo, clave) => pedir('POST', '/api/sesion', null, { apodo, clave }),
-    salir: (token) => pedir('DELETE', '/api/sesion', token),
-    leer: (token) => pedir('GET', '/api/avance', token),
-    guardar: (token, version, datos) => pedir('PUT', '/api/avance', token, { version, datos }),
-    borrarCuenta: (token) => pedir('DELETE', '/api/cuenta', token),
-  };
-}
-
-/**
- * Baja lo del servidor, lo combina con lo local y sube el resultado.
- * Si otro dispositivo guardó entremedio (409), combina otra vez con lo último y reintenta una vez.
- * @returns {Promise<{ok:boolean, datos?:object, version?:number, error?:string, status?:number}>}
- */
-async function sincronizar(cliente, token, local, order) {
-  const r = await cliente.leer(token);
-  if (!r.ok) return { ok: false, status: r.status, error: r.data.error || 'No se pudo leer tu avance.' };
-  let version = Number(r.data.version) || 0;
-  let datos = combinar(local, r.data.datos, order);
-  for (let intento = 0; intento < 2; intento++) {
-    const g = await cliente.guardar(token, version, datos);
-    if (g.ok) return { ok: true, datos, version: Number(g.data.version) };
-    if (g.status !== 409) return { ok: false, status: g.status, error: g.data.error || 'No se pudo guardar tu avance.' };
-    const actual = g.data.actual || {};
-    version = Number(actual.version) || 0;
-    datos = combinar(datos, actual.datos, order);
-  }
-  return { ok: false, status: 409, error: 'Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.' };
-}
-
-return { combinar, juntarHistorial, crearCliente, sincronizar };
-})();
 // ---- orientation.mjs ----
 __mods["orientation"] = (() => {
 // FitGram, orientación (traído de fitgram-v1 de José, 2026-11-13): inclinación del teléfono -> dirección de la gravedad en
@@ -5887,6 +6065,91 @@ function svgTelarana(d, o = {}) {
 
 return { EJES, datosTelarana, svgTelarana };
 })();
+// ---- ui/cuenta-pantalla.mjs ----
+__mods["ui/cuenta-pantalla"] = (() => {
+/* ====================================================================
+   FitGram — sección «Cuenta» del perfil, y cuándo se sincroniza.
+
+   Solo pantalla y horario: la lógica está en aplicacion/cuenta.mjs y el
+   estado en aplicacion/estado.mjs. Se sincroniza al abrir la app, unos
+   segundos después de cada cambio (pedirSync junta varios en un envío) y al
+   salir de la app si quedó algo pendiente.
+   ==================================================================== */
+
+const { $ } = __mods["utiles"];
+const { SERVIDOR } = __mods["aplicacion/cuenta"];
+
+let estado = null, cuenta = null, pruebas = [], alSincronizar = () => {};
+/** estado (crearEstado), cuenta (crearCuenta), pruebas (TODAS), alSincronizar: vuelve a dibujar la pantalla abierta. */
+function conectarCuenta(a) { ({ estado, cuenta, pruebas, alSincronizar } = a); }
+
+function renderCuenta(msg, mal) {
+  const c = cuenta.leer();
+  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || SERVIDOR;
+  const dentro = !!c.token;
+  $('cuenta-form').hidden = dentro;
+  $('cuenta-activa').hidden = !dentro;
+  const e = $('cuenta-estado');
+  e.classList.toggle('warn', !!mal);
+  e.textContent = msg || (dentro ? `Sesión iniciada como ${c.apodo}.${c.sincronizado ? ` Última sincronización: ${new Date(c.sincronizado).toLocaleString('es-CL')}` : ''}` : '');
+}
+
+let pendiente = null;
+/** Sincroniza unos segundos después del último cambio, para juntar varios en un envío. */
+function pedirSync() {
+  if (!cuenta?.leer().token) return;
+  clearTimeout(pendiente);
+  pendiente = setTimeout(() => sincronizarAhora(), 3000);
+}
+/** Cancela una sincronización pedida que todavía no sale (antes de borrar datos o la cuenta). */
+function cancelarSync() { clearTimeout(pendiente); pendiente = null; }
+
+async function sincronizarAhora() {
+  cancelarSync();
+  if (!cuenta.leer().token) return;
+  if (estado.S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
+  renderCuenta('Sincronizando…');
+  const r = await cuenta.sincronizar(estado.paraSincronizar(), pruebas);
+  if (!r.ok) { renderCuenta(r.error, true); return; }
+  estado.aplicarSincronizado(r.datos, pruebas);
+  renderCuenta();
+  alSincronizar();
+}
+
+async function entrar(crear) {
+  renderCuenta(crear ? 'Creando la cuenta…' : 'Entrando…');
+  const r = await cuenta.entrar({ servidor: $('cuenta-servidor').value.trim() || SERVIDOR, apodo: $('cuenta-apodo').value.trim(),
+    clave: $('cuenta-clave').value, crear });
+  if (!r.ok) { renderCuenta(r.error, true); return; }
+  $('cuenta-clave').value = '';
+  await sincronizarAhora();
+}
+
+function bindCuenta() {
+  $('cuenta-servidor').addEventListener('change', () => cuenta.usarServidor($('cuenta-servidor').value.trim()));
+  $('btn-cuenta-entrar').addEventListener('click', () => entrar(false));
+  $('btn-cuenta-crear').addEventListener('click', () => entrar(true));
+  $('btn-cuenta-sync').addEventListener('click', () => sincronizarAhora());
+  $('btn-cuenta-salir').addEventListener('click', () => {
+    cuenta.salir();
+    renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
+  });
+  $('btn-cuenta-borrar').addEventListener('click', async () => {
+    const c = cuenta.leer();
+    if (!c.token || !window.confirm(`¿Borrar la cuenta ${c.apodo} y todo lo guardado en el servidor? No se puede deshacer. Lo de este teléfono se queda.`)) return;
+    cancelarSync();
+    const r = await cuenta.borrar();
+    if (!r.ok) { renderCuenta(r.error, true); return; }
+    renderCuenta('Cuenta borrada del servidor. Tus datos siguen en este teléfono.');
+  });
+  renderCuenta();
+  // Al abrir la app trae lo que haya en el servidor; al salir de ella, sube lo pendiente.
+  if (navigator.onLine !== false) sincronizarAhora();
+  document.addEventListener('visibilitychange', () => { if (document.hidden && pendiente) sincronizarAhora(); });
+}
+
+return { conectarCuenta, bindCuenta, pedirSync, cancelarSync };
+})();
 // ---- validation.mjs ----
 __mods["validation"] = (() => {
 /* ====================================================================
@@ -6638,11 +6901,10 @@ const Hist = __mods["history"];
 const { ORDER, TODAS, TESTS } = __mods["pruebas"];
 const { $, esc, num, clamp } = __mods["utiles"];
 const { separarRespaldo, juntarArbol } = __mods["arbol"];
-const ArP = __mods["arbol-pantalla"];
 
 /* Lo que esta pantalla necesita de app.mjs (que la importa, no al revés): se conecta al arrancar. */
-let S = null, saveStore = () => {}, show = () => {}, hasDemoData = () => false, resultText = (t, v) => String(v);
-function conectarValidacion(a) { ({ S, saveStore, show, hasDemoData, resultText } = a); }
+let S = null, arbolGuardado = null, saveStore = () => {}, show = () => {}, hasDemoData = () => false, resultText = (t, v) => String(v);
+function conectarValidacion(a) { ({ S, arbolGuardado, saveStore, show, hasDemoData, resultText } = a); }
 
 const VALID_KEY = 'fitgram.validation.v1'; // aparte de los resultados personales, a propósito
 const VALID_EXPORT_KEY = 'fitgram.validation.exported.v1'; // cuándo se exportó por última vez
@@ -7067,10 +7329,10 @@ async function cargarRespaldo(file) {
   const { mediciones, arbol } = separarRespaldo(datos);
   let arbolNuevos = 0;
   if (arbol) {
-    const antes = ArP.leer();
+    const antes = arbolGuardado.leer();
     const junto = juntarArbol(antes, arbol);
     arbolNuevos = junto.size - antes.size;
-    if (arbolNuevos) ArP.guardar(junto);
+    if (arbolNuevos) arbolGuardado.guardar(junto);
   }
   const r = Val.mergeRecords(S.valid, mediciones);
   if (!r.agregadas && !r.yaEstaban && !r.invalidas) {
@@ -7113,7 +7375,7 @@ function bindValid() {
   $('v-reps').addEventListener('click', () => exportValid(`fitgram-por-repeticion-${stamp()}.csv`, '\ufeff' + Val.toRepCSV(S.valid, unitsByTest()), 'text/csv'));
   // Formato nuevo con el árbol; cargarRespaldo sigue leyendo los archivos antiguos (solo la lista).
   $('v-json').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.json`,
-    JSON.stringify({ mediciones: S.valid, arbol: [...ArP.leer()] }, null, 2), 'application/json'));
+    JSON.stringify({ mediciones: S.valid, arbol: [...arbolGuardado.leer()] }, null, 2), 'application/json'));
   // El mismo archivo que exporta el botón de al lado, de vuelta.
   $('v-rescate-si').addEventListener('click', () => {
     const r = ultimaCorrida();
@@ -7210,8 +7472,11 @@ const { Game, conectarJuego, diasJugados } = __mods["modo-juego"];
 const { estadoDelDia, avisoEvaluacion, fechaLocal } = __mods["racha"];
 const Ar = __mods["arbol"];
 const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
-const ArP = __mods["arbol-pantalla"];
-const Nube = __mods["nube"];
+const { crearAlmacen } = __mods["infra/almacen"];
+const { crearCliente } = __mods["infra/servidor"];
+const { crearEstado } = __mods["aplicacion/estado"];
+const { crearCuenta } = __mods["aplicacion/cuenta"];
+const { conectarCuenta, bindCuenta, pedirSync, cancelarSync } = __mods["ui/cuenta-pantalla"];
 const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
 /**
  * Con qué reglas cuenta esta copia de la app: los umbrales, el suavizado y el
@@ -7226,11 +7491,9 @@ const REGLAS = huellaDe({ ex: EX_CONFIG, sk: SKELETON_CONFIG, cod: codigoDeConte
 const { AGE_RANGE, coversAge } = __mods["norms"];
 /* ------------------------------------------------------------------ configuración */
 
-const STORE_KEY = 'fitgram.v0';
 const ARM_HOLD_MS = 300;
 /** Un cuadro malo suelto durante la espera de la posición se tolera si dura a lo más esto. */
 const ARM_GAP_MS = 250; // cuánto hay que estar en la posición de partida para que empiece la prueba
-const DEFAULT_SETTINGS = Object.freeze({ voice: true, angles: true, model: 'auto', facing: 'user', show3d: true, valid: false, tiltCorrection: true, grabarVideo: false, mostrarJuego: true, silueta: true });
 
 
 /** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
@@ -7243,36 +7506,19 @@ function modeloEfectivo() {
 const LENTO_MS = 70;
 /* ------------------------------------------------------------------ utilidades */
 
-function loadStore() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY) || 'null') || {}; } catch { return {}; }
-}
-function saveStore() {
-  if (S.stand) return; // modo stand: no se escribe nada en este teléfono
-  try { localStorage.setItem(STORE_KEY, JSON.stringify({ profile: S.profile, results: S.results, history: S.history, settings: S.settings, borrados: S.borrados })); } catch { /* storage unavailable */ }
-}
-
 /* ------------------------------------------------------------------ voz y sonido */
 
 /* ------------------------------------------------------------------ motor de pose (MediaPipe Tasks Vision) */
 
 /* ------------------------------------------------------------------ estado */
 
-const stored = loadStore();
-const restored = Hist.migrateStore(stored, TODAS);
-const S = {
-  profile: stored.profile || { age: null, sex: null },
-  // `history` es la fuente: la serie completa de cada prueba.
-  // `results` es solo el ultimo de cada serie, porque las pantallas ya lo usan asi.
-  history: restored.history,
-  results: restored.results,
-  settings: Object.assign({}, DEFAULT_SETTINGS, stored.settings || {}),
-  valid: loadValid(), // mediciones del modo validación, en su propia llave
-  borrados: stored.borrados || [], // mediciones borradas («prueba|fecha»), para que la sincronización no las traiga de vuelta
-  screen: null,
-  stand: false, // modo stand: efímero, no toca el almacenamiento
-  test: null,
-  last: null, // última prueba terminada, para la pantalla de resultado
-};
+// El estado y su guardado viven en aplicacion/estado.mjs; la cuenta, en aplicacion/cuenta.mjs. Aquí solo se arman
+// con los adaptadores reales (localStorage, fetch).
+const almacen = crearAlmacen();
+const Est = crearEstado(almacen, TODAS);
+const S = Est.S;
+S.valid = loadValid(); // mediciones del modo validación, en su propia llave
+const Cuenta = crearCuenta(almacen, crearCliente);
 
 /* ------------------------------------------------------------------ clasificación */
 
@@ -7429,7 +7675,7 @@ function renderHoy() {
   const dia = estadoDelDia(diasJugados(), fechaLocal());
   $('hoy-titulo').textContent = dia.titulo;
   $('hoy-detalle').textContent = dia.detalle;
-  const dom = ArP.leer(), arb = Ar.resumen(dom);
+  const dom = Est.arbol.leer(), arb = Ar.resumen(dom);
   // El próximo ejercicio por dominar: el primero disponible de la rama que se estaba mirando, si no de cualquiera.
   const ramas = [Arbol.rama, ...Object.keys(Ar.RAMAS).filter((r) => r !== Arbol.rama)];
   let sig = null;
@@ -8250,7 +8496,7 @@ const Runner = {
     if (Engine.variant !== 'full' || Engine.loading || this.detectMs.length < 30) return;
     const prom = this.detectMs.reduce((a, b) => a + b, 0) / this.detectMs.length;
     if (prom <= LENTO_MS) return;
-    S.settings.autoLento = true; saveStore();
+    S.settings.autoLento = true; Est.guardar();
     this.detectMs = [];
     Engine.load('lite', () => {})
       .then(() => { $('engine-info').textContent = Engine.info(); this.cue({ level: 'warn', msg: 'Iba lento: cambié al modelo rápido' }); })
@@ -8629,14 +8875,14 @@ const Runner = {
       // Prueba de dominio: no es una evaluación (no va al historial ni a los baremos). La demostración no cuenta.
       const logrado = value >= dom.meta && this.mode !== 'demo';
       if (logrado) {
-        const d = ArP.leer();
-        if (!d.has(dom.id)) { ArP.guardar(Ar.alternar(dom.id, d)); pedirSync(); }
+        const d = Est.arbol.leer();
+        if (!d.has(dom.id)) { Est.arbol.guardar(Ar.alternar(dom.id, d)); pedirSync(); }
       }
       result.dominio = { ...dom, logrado };
     } else if (this.mode !== 'demo') {
       S.history = Hist.pushResult(S.history, this.test, result, TODAS);
       S.results = Hist.latestMap(S.history, TODAS);
-      saveStore();
+      Est.guardar();
       pedirSync();
     }
     S.last = { test: this.test, result, rec: this.rec, demo: this.mode === 'demo', video: null };
@@ -9043,7 +9289,7 @@ function seedDemoHistory(target = 'profile') {
   S.history = demoHistory();
   S.results = Hist.latestMap(S.history, ORDER);
   S.last = null;
-  saveStore();
+  Est.guardar();
   if (ORDER.includes(target)) { S.test = target; show('result'); renderResult(target); return; }
   show(target === 'hub' ? 'hub' : 'profile');
 }
@@ -9396,7 +9642,7 @@ function renderSettings() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'pill'; b.textContent = l;
     b.setAttribute('aria-pressed', String(S.settings.model === k));
-    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; saveStore(); renderSettings(); });   // elegir de nuevo vuelve a medir
+    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; Est.guardar(); renderSettings(); });   // elegir de nuevo vuelve a medir
     box.appendChild(b);
   }
   $('engine-info').textContent = Engine.info();
@@ -9406,7 +9652,7 @@ function renderSettings() {
 
 function bind() {
   $('brand').addEventListener('click', () => (S.profile.age && S.profile.sex ? show('hoy') : show('onb')));
-  $('btn-onb').addEventListener('click', () => { S.settings.welcomed = true; saveStore(); show('hoy'); });
+  $('btn-onb').addEventListener('click', () => { S.settings.welcomed = true; Est.guardar(); show('hoy'); });
   for (const b of $('tabs').querySelectorAll('button')) b.addEventListener('click', () => show(b.dataset.tab));
   $('btn-intro-back').addEventListener('click', () => show(S.dominio ? 'arbol' : 'hub'));
   $('btn-live').addEventListener('click', () => { Sensors.requestPermission(); Voice.unlock(); Sound.unlock(); Runner.open(S.test, 'live'); });
@@ -9423,20 +9669,20 @@ function bind() {
   $('btn-cancel').addEventListener('click', () => { Runner.teardown(); openIntro(S.test); });
   $('btn-close').addEventListener('click', () => { Runner.teardown(); openIntro(S.test); });
   $('btn-flip').addEventListener('click', async () => {
-    S.settings.facing = S.settings.facing === 'user' ? 'environment' : 'user'; saveStore();
+    S.settings.facing = S.settings.facing === 'user' ? 'environment' : 'user'; Est.guardar();
     try { await Runner.startCamera(); Runner.veil(null); } catch (e) { Runner.fail(e); }
   });
-  $('btn-3d').addEventListener('click', () => { S.settings.show3d = !S.settings.show3d; saveStore(); Runner.setup3D(); Runner.resize(); });
+  $('btn-3d').addEventListener('click', () => { S.settings.show3d = !S.settings.show3d; Est.guardar(); Runner.setup3D(); Runner.resize(); });
   $('btn-settings').addEventListener('click', () => { renderSettings(); $('sheet').hidden = false; $('sheet-close').focus(); });
   $('sheet-close').addEventListener('click', () => { $('sheet').hidden = true; });
   $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').hidden = true; });
-  $('set-voice').addEventListener('change', (e) => { S.settings.voice = e.target.checked; saveStore(); });
-  $('set-angles').addEventListener('change', (e) => { S.settings.angles = e.target.checked; saveStore(); });
-  $('set-calidad').addEventListener('change', (e) => { S.settings.calidad = e.target.checked; saveStore(); });
-  $('set-grabar').addEventListener('change', (e) => { S.settings.grabarVideo = e.target.checked; saveStore(); });
+  $('set-voice').addEventListener('change', (e) => { S.settings.voice = e.target.checked; Est.guardar(); });
+  $('set-angles').addEventListener('change', (e) => { S.settings.angles = e.target.checked; Est.guardar(); });
+  $('set-calidad').addEventListener('change', (e) => { S.settings.calidad = e.target.checked; Est.guardar(); });
+  $('set-grabar').addEventListener('change', (e) => { S.settings.grabarVideo = e.target.checked; Est.guardar(); });
   $('btn-ensayo').addEventListener('click', () => Ensayo.run());
-  $('set-silueta').addEventListener('change', (e) => { S.settings.silueta = e.target.checked; saveStore(); });
-  $('set-juego').addEventListener('change', (e) => { S.settings.mostrarJuego = e.target.checked; saveStore(); if (S.screen === 'hub') renderHub(); if (S.screen === 'hoy') renderHoy(); $('btn-entrenar-juego').hidden = !S.settings.mostrarJuego; });
+  $('set-silueta').addEventListener('change', (e) => { S.settings.silueta = e.target.checked; Est.guardar(); });
+  $('set-juego').addEventListener('change', (e) => { S.settings.mostrarJuego = e.target.checked; Est.guardar(); if (S.screen === 'hub') renderHub(); if (S.screen === 'hoy') renderHoy(); $('btn-entrenar-juego').hidden = !S.settings.mostrarJuego; });
   const guardarMsg = (t) => { $('res-guardar-msg').textContent = t; };
   $('btn-save-video').addEventListener('click', async () => {
     const v = S.last?.video;
@@ -9473,7 +9719,7 @@ function bind() {
     const ok = await guardarArchivo(nombreArchivo(TESTS[L.test].name, 'esqueleto', 'json'), new Blob([JSON.stringify(datos)], { type: 'application/json' }));
     guardarMsg(ok ? 'Listo. Mándaselo al equipo por el medio que prefieras.' : '');
   });
-  $('set-tilt').addEventListener('change', (e) => { S.settings.tiltCorrection = e.target.checked; saveStore(); });
+  $('set-tilt').addEventListener('change', (e) => { S.settings.tiltCorrection = e.target.checked; Est.guardar(); });
   $('btn-probe').addEventListener('click', async () => {
     const out = $('probe-out');
     out.textContent = 'Escuchando los sensores 1,5 s… deja el teléfono quieto.';
@@ -9531,7 +9777,7 @@ function bind() {
     renderOnb();
   });
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, touchStandIdle, { passive: true });
-  $('set-valid').addEventListener('change', (e) => { S.settings.valid = e.target.checked; saveStore(); renderSettings(); });
+  $('set-valid').addEventListener('change', (e) => { S.settings.valid = e.target.checked; Est.guardar(); renderSettings(); });
   $('btn-open-valid').addEventListener('click', () => { $('sheet').hidden = true; show('valid'); });
   bindValid();
   $('btn-engine-test').addEventListener('click', async () => {
@@ -9555,7 +9801,7 @@ function bind() {
     S.history = Hist.removeResult(S.history, t, d);
     S.results = Hist.latestMap(S.history, TODAS);
     S.borrados = [...S.borrados, `${t}|${d}`];
-    saveStore();
+    Est.guardar();
     renderProfile();
     pedirSync();
   });
@@ -9565,13 +9811,10 @@ function bind() {
   $('btn-reset').addEventListener('click', () => { $('reset-confirm').hidden = false; });
   $('btn-reset-no').addEventListener('click', () => { $('reset-confirm').hidden = true; });
   $('btn-reset-yes').addEventListener('click', () => {
-    const c = leerCuenta();
-    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
-    clearTimeout(syncPendiente);
-    try { for (const k of [STORE_KEY, ArP.CLAVE, ArP.CLAVE_EN, CLAVE_CUENTA]) localStorage.removeItem(k); } catch { /* ignore */ }
-    S.profile = { age: null, sex: null }; S.results = {}; S.history = Hist.emptyHistory(ORDER); S.last = null; S.borrados = [];
-    // «Borrar todos mis datos» incluye los ajustes (HU-38): vuelven a los de fábrica.
-    S.settings = Object.assign({}, DEFAULT_SETTINGS);
+    // También el árbol y la sesión de la cuenta: si no, la sincronización lo traería todo de vuelta.
+    cancelarSync();
+    Cuenta.salir();
+    Est.borrarTodo(ORDER); // incluye los ajustes (HU-38): vuelven a los de fábrica
     $('reset-confirm').hidden = true;
     renderOnb(); show('onb');
   });
@@ -9615,108 +9858,16 @@ function avisarErrorSuelto(origen, e) {
     : msg;
 }
 
-/* ------------------------------------------------------------------ cuenta (backend en Go, opcional) */
-
-const CLAVE_CUENTA = 'fitgram-cuenta-v1';
-/** El servidor de FitGram (en casa de David, publicado con Tailscale Funnel). */
-const SERVIDOR = 'https://fitgram-server.tail913f2e.ts.net';
-function leerCuenta() {
-  try { return JSON.parse(localStorage.getItem(CLAVE_CUENTA) || 'null') || {}; } catch { return {}; }
-}
-function guardarCuenta(c) {
-  try { localStorage.setItem(CLAVE_CUENTA, JSON.stringify(c)); } catch { /* sin almacenamiento */ }
-}
-
-function renderCuenta(msg, mal) {
-  const c = leerCuenta();
-  if (document.activeElement !== $('cuenta-servidor')) $('cuenta-servidor').value = c.servidor || SERVIDOR;
-  const dentro = !!c.token;
-  $('cuenta-form').hidden = dentro;
-  $('cuenta-activa').hidden = !dentro;
-  const e = $('cuenta-estado');
-  e.classList.toggle('warn', !!mal);
-  e.textContent = msg || (dentro ? `Sesión iniciada como ${c.apodo}.${c.sincronizado ? ` Última sincronización: ${new Date(c.sincronizado).toLocaleString('es-CL')}` : ''}` : '');
-}
-
-let syncPendiente = null;
-/** Sincroniza unos segundos después del último cambio, para juntar varios en un envío. */
-function pedirSync() {
-  if (!leerCuenta().token) return;
-  clearTimeout(syncPendiente);
-  syncPendiente = setTimeout(() => sincronizarCuenta(), 3000);
-}
-
-async function sincronizarCuenta() {
-  clearTimeout(syncPendiente);
-  const c = leerCuenta();
-  if (!c.token || !c.servidor) return;
-  if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
-  renderCuenta('Sincronizando…');
-  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()], arbolEn: ArP.leerEn(), borrados: S.borrados };
-  const r = await Nube.sincronizar(Nube.crearCliente(c.servidor), c.token, local, TODAS);
-  if (!r.ok) {
-    if (r.status === 401) { delete c.token; guardarCuenta(c); }
-    renderCuenta(r.error, true);
-    return;
-  }
-  S.profile = r.datos.profile;
-  S.history = r.datos.history;
-  S.results = Hist.latestMap(S.history, TODAS);
-  S.borrados = r.datos.borrados;
-  ArP.guardar(new Set(r.datos.arbol), r.datos.arbolEn);
-  saveStore();
-  guardarCuenta({ ...c, sincronizado: Date.now() });
-  renderCuenta();
-  if (S.screen === 'hoy') renderHoy();
-  if (S.screen === 'hub') renderHub();
-  if (S.screen === 'profile') renderProfile();
-}
-
-async function entrarCuenta(crear) {
-  const servidor = $('cuenta-servidor').value.trim() || SERVIDOR;
-  const apodo = $('cuenta-apodo').value.trim();
-  const clave = $('cuenta-clave').value;
-  if (!/^https?:\/\//.test(servidor)) { renderCuenta('Escribe la dirección del servidor (https://…).', true); return; }
-  renderCuenta(crear ? 'Creando la cuenta…' : 'Entrando…');
-  const cli = Nube.crearCliente(servidor);
-  const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
-  if (!r.ok) { renderCuenta(r.data.error || 'No se pudo.', true); return; }
-  $('cuenta-clave').value = '';
-  guardarCuenta({ servidor, apodo, token: r.data.token });
-  await sincronizarCuenta();
-}
-
-function bindCuenta() {
-  $('cuenta-servidor').addEventListener('change', () => guardarCuenta({ ...leerCuenta(), servidor: $('cuenta-servidor').value.trim() }));
-  $('btn-cuenta-entrar').addEventListener('click', () => entrarCuenta(false));
-  $('btn-cuenta-crear').addEventListener('click', () => entrarCuenta(true));
-  $('btn-cuenta-sync').addEventListener('click', () => sincronizarCuenta());
-  $('btn-cuenta-salir').addEventListener('click', async () => {
-    const c = leerCuenta();
-    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
-    guardarCuenta({ servidor: c.servidor });
-    renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
-  });
-  $('btn-cuenta-borrar').addEventListener('click', async () => {
-    const c = leerCuenta();
-    if (!c.token || !window.confirm(`¿Borrar la cuenta ${c.apodo} y todo lo guardado en el servidor? No se puede deshacer. Lo de este teléfono se queda.`)) return;
-    clearTimeout(syncPendiente);
-    const r = await Nube.crearCliente(c.servidor).borrarCuenta(c.token);
-    if (!r.ok && r.status !== 401) { renderCuenta(r.data.error || 'No se pudo borrar la cuenta. Intenta de nuevo.', true); return; }
-    guardarCuenta({ servidor: c.servidor });
-    renderCuenta('Cuenta borrada del servidor. Tus datos siguen en este teléfono.');
-  });
-  renderCuenta();
-  // Al abrir la app trae lo que haya en el servidor; al salir de ella, sube lo pendiente.
-  if (navigator.onLine !== false) sincronizarCuenta();
-  document.addEventListener('visibilitychange', () => { if (document.hidden && syncPendiente) sincronizarCuenta(); });
-}
-
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
-  conectarArbol({ show, probarDominio, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); }, alCambiar: () => pedirSync() });
-  conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
+  conectarArbol({ show, probarDominio, arbol: Est.arbol, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); }, alCambiar: () => pedirSync() });
+  conectarValidacion({ S, saveStore: Est.guardar, arbolGuardado: Est.arbol, show, hasDemoData, resultText });
+  conectarCuenta({ estado: Est, cuenta: Cuenta, pruebas: TODAS, alSincronizar: () => {
+    if (S.screen === 'hoy') renderHoy();
+    if (S.screen === 'hub') renderHub();
+    if (S.screen === 'profile') renderProfile();
+  } });
   Voice.init();
   bind();
   bindCuenta();

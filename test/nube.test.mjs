@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combinar, juntarHistorial, crearCliente, sincronizar } from '../src/nube.mjs';
+import { combinar, juntarHistorial } from '../src/dominio/nube.mjs';
+import { crearCliente } from '../src/infra/servidor.mjs';
+import { sincronizar } from '../src/aplicacion/cuenta.mjs';
 
 const ORDER = ['pushup', 'squat', 'plank'];
 const res = (date, value) => ({ date, value });
