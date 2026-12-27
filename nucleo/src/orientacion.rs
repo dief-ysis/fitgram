@@ -693,10 +693,13 @@ enum Prueba {
     Plank,
     Pullup,
     Dip,
+    /// Plancha lateral y puente: todavía sin referencia por imagen (se usan solo los sensores).
+    SinReferencia,
 }
 
 fn referencia(p: Prueba, s: &Lado, variante: Variante) -> Option<V2> {
     match p {
+        Prueba::SinReferencia => None,
         // De pie: tobillo→hombro es vertical; el torso debe apuntar igual.
         Prueba::Squat => {
             let (sh, hip, knee, ankle) = (s.shoulder?, s.hip?, s.knee?, s.ankle?);
@@ -798,6 +801,7 @@ impl EstimadorImagen {
             "plank" => Prueba::Plank,
             "pullup" => Prueba::Pullup,
             "dip" => Prueba::Dip,
+            "sideplank" | "bridge" => Prueba::SinReferencia,
             _ => return Err(format!("orientation: prueba desconocida \"{nombre}\"")),
         };
         let variante = match campo(op, "variant").as_str() {

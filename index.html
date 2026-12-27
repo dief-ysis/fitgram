@@ -877,7 +877,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
 const __mods = {};
 // ---- núcleo en Rust ----
 try {
-  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=e877427aa57a');
+  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=1eaab5e36f64');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   globalThis.__NUCLEO = await WebAssembly.compile(await r.arrayBuffer());
 } catch (e) {
@@ -1671,6 +1671,8 @@ const KEY_JOINTS = {   // partes de un lado ('shoulder' -> 'l_shoulder' | 'r_sho
   plank: ['shoulder', 'elbow', 'hip', 'knee', 'ankle'],
   pullup: ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'nose'],
   dip: ['shoulder', 'elbow', 'wrist', 'hip', 'knee'],
+  sideplank: ['shoulder', 'elbow', 'hip', 'knee', 'ankle'],
+  bridge: ['shoulder', 'hip', 'knee', 'ankle'],
 };
 
 /** Los puntos que mira el conteo, en el orden del búfer del núcleo. */
@@ -4637,14 +4639,49 @@ const TESTS = {
       'Revisa que se vea todo tu cuerpo, de las manos a los pies, también abajo en cada fondo.',
     ],
   },
+  // Pruebas del árbol de habilidades (27-dic-2026): no son parte de la evaluación, sirven para demostrar que se domina un ejercicio.
+  sideplank: {
+    n: '—', name: 'Plancha lateral', short: 'Plancha lateral', measures: 'Resistencia del core lateral',
+    unit: 's', unitLong: 'sostenidos', landscape: true, fuente: 'McGill et al. (1999)',
+    measure: 'Cómo lo mide FitGram: el reloj corre mientras hombro, cadera y tobillo forman una línea recta (unos 160° o más). Si la cadera cae, te avisa una vez; si no la subes, la prueba termina, como en el protocolo de McGill.',
+    protocolo: [
+      'De lado, con las piernas estiradas y un pie sobre el otro (o uno delante del otro).',
+      'El codo de abajo va directo bajo el hombro; el otro brazo descansa sobre el cuerpo.',
+      'Caderas arriba y el cuerpo en línea: cabeza, tronco, caderas y piernas.',
+      'Termina cuando la cadera cae o se mueve adelante o atrás para equilibrarse. Se hace de los dos lados.',
+    ],
+    setup: [
+      'Apoya el teléfono en el suelo, en horizontal, contra una botella o una mochila.',
+      'Ponte de frente a la cámara (el pecho mirando al teléfono), a unos 2,5 a 3 metros.',
+      'Revisa que se vea todo tu cuerpo, del codo a los pies.',
+    ],
+  },
+  bridge: {
+    n: '—', name: 'Puente a una pierna', short: 'Puente', measures: 'Resistencia de glúteos e isquiotibiales',
+    unit: 's', unitLong: 'sostenidos', landscape: true, fuente: 'Worst y Henderson (2026)',
+    measure: 'Cómo lo mide FitGram: el reloj corre mientras sostienes la cadera arriba con una pierna levantada. Si la cadera baja más de 10° desde donde partiste, o apoyas el pie, la prueba termina, como en el protocolo del estudio.',
+    protocolo: [
+      'De espaldas en el suelo, con las rodillas dobladas y los pies apoyados.',
+      'Sube la cadera hasta que hombros, cadera y rodillas queden en línea; luego levanta un pie y estira esa pierna.',
+      'El pie de apoyo va bajo la rodilla y la pelvis se mantiene nivelada.',
+      'Termina cuando la cadera se desvía más de 10° de la posición inicial o no puedes seguir. Se hace con las dos piernas, con 2 minutos de descanso.',
+    ],
+    setup: [
+      'Apoya el teléfono en el suelo, en horizontal, contra una botella o una mochila.',
+      'Ponte de lado a la cámara, a unos 2,5 a 3 metros.',
+      'Revisa que se vean tus hombros, tu cadera y los dos pies.',
+    ],
+  },
 };
 
 const END_TEXT = {
   manual: 'terminaste la prueba',
   technique: { pushup: 'dos repeticiones seguidas no válidas', squat: 'dos repeticiones seguidas no válidas', plank: 'dos avisos seguidos sin corregir la postura',
+    sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió',
     pullup: 'dos repeticiones seguidas no válidas', dip: 'dos repeticiones seguidas no válidas' },
   pause: 'pausa de más de 4 s; el protocolo no permite descansar',
   position_lost: { pushup: 'se perdió la posición', squat: 'se perdió la posición', plank: 'se perdió la posición',
+    sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie',
     pullup: 'soltaste la barra o apoyaste los pies', dip: 'dejaste las paralelas o apoyaste los pies' },
   not_visible: 'la cámara dejó de verte',
   video_end: 'terminó el video',
@@ -4886,6 +4923,12 @@ const SYNTH_CONFIG = Object.freeze({
     collapseDur: 1.2,
     cueWindow: 5, cueLag: 1.45, restoreLag: 0.8, collapseLag: 1.45,   // solo para el pronóstico: ventana de aviso del CONTRACT; retrasos medidos del analizador (s)
     collapse: Object.freeze({ hip: 0.23, knee: 0.21, ankle: 0.22 }), cam: [0.45, -0.4, 3.4] }),
+  // Plancha lateral vista DE FRENTE: el lado de abajo (izquierdo) apoya el antebrazo; el de arriba queda encima, separado
+  // por el ancho del cuerpo (offsets en m, perpendiculares a la línea del cuerpo). collapse = la cadera cae al suelo.
+  sideplank: Object.freeze({ rise: 0.30, top: Object.freeze({ sh: 0.36, hi: 0.30, kn: 0.12, an: 0.09 }), collapseDrop: 0.3,
+    cam: [0.7, -0.35, 3.4] }),
+  // Puente a una pierna visto de lado: hombros en el suelo, rodilla de apoyo a 90°, la otra pierna estirada en línea con el muslo.
+  bridge: Object.freeze({ shoulderY: -0.08, collapseDrop: 0.3, cam: [0.4, -0.3, 3.0] }),
   // Dominadas: la variable de la línea de tiempo es la subida (0 = colgado, 1 = arriba limpio con el mentón ~5 cm sobre la barra).
   // Barra a 2,3 m, muñeca 8 cm bajo el centro de la barra, medio agarre de 0,26 m (un poco más ancho que los hombros);
   // el brazo es una cadena plana cuyas articulaciones van a distancias laterales fijas (largos 3D exactos). shallow = mentón
@@ -4906,6 +4949,8 @@ const SYNTH_CONFIG = Object.freeze({
 
 // squat.bottom = 65°: con la canilla inclinada ~25°, eso es muslos paralelos al suelo (profundidad ACE).
 const C = SYNTH_CONFIG;
+// Pruebas de tiempo sostenido: comparten el plan de la plancha (episodios de cadera caída y colapso).
+const SOSTENIDAS = ['plank', 'sideplank', 'bridge'];
 const RAD = Math.PI / 180;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -4974,8 +5019,16 @@ function scenePoints(P, nearSide, mirror) {
     pts[i] = { x: (mirror ? -p.x : p.x) + (far ? C.farShift : 0), y: p.y, z: side === 'm' ? 0 : far ? lat : -lat, near: !far };
   };
   const lat = P.lat || {};
+  if (P.frontal) {                                  // vista de frente: los dos lados a la misma profundidad; el derecho usa P.top
+    const putF = (i, p) => { pts[i] = { x: p.x, y: p.y, z: 0, near: true }; };
+    for (const [i, , b, a] of FACE) putF(i, mv(mv(P.ear, P.fv, b), P.hv, a));
+    for (const [li, key] of JOINTS) { putF(li, P[key]); putF(li + 1, P.top[key] ?? P[key]); }
+    for (const [li] of HAND) { putF(li, P.wr); putF(li + 1, P.top.wr); }
+    return pts;
+  }
+  const alt = (side, key) => (P.farPts && side !== nearSide && P.farPts[key]) || P[key];   // otro largo para el lado lejano (puente)
   for (const [i, side, b, a] of FACE) put(i, side, mv(mv(P.ear, P.fv, b), P.hv, a), P.faceLat ? FACE_LAT[i] : C.zSide);
-  for (const [li, key] of JOINTS) { put(li, 'l', P[key], lat[key] ?? C.zSide); put(li + 1, 'r', P[key], lat[key] ?? C.zSide); }
+  for (const [li, key] of JOINTS) { put(li, 'l', alt('l', key), lat[key] ?? C.zSide); put(li + 1, 'r', alt('r', key), lat[key] ?? C.zSide); }
   for (const [li, k, across] of HAND) {
     const p = P.handPts ? P.handPts[li] : mv(mv(P.wr, P.hand, k), perp(P.hand), across);
     put(li, 'l', p, lat.hand ?? C.zSide); put(li + 1, 'r', p, lat.hand ?? C.zSide);
@@ -5092,6 +5145,34 @@ function plankPose(dev, c, breath) {
   }
   const el = { x: sh0.x, y: -0.05 };
   return { ...b, sh: sh0, el, wr: { x: el.x + C.arm2, y: -0.05 }, ...headOf(sh0, phi), hand: { x: 1, y: 0 } };
+}
+
+/** Plancha lateral, de frente; dev = cadera caída (m, hacia el suelo), c = colapso 0..1. */
+function sidePlankPose(dev, c) {
+  const g = C.sideplank, L = C.shank + C.thigh + C.torso, phi = Math.asin(g.rise / L);
+  const u = { x: Math.cos(phi), y: -Math.sin(phi) }, nd = { x: Math.sin(phi), y: Math.cos(phi) }, nu = { x: -nd.x, y: -nd.y };
+  const an = { x: 0, y: -0.05 }, kn = mv(an, u, C.shank), sh = mv(an, u, L);
+  const hi = mv(mv(an, u, C.shank + C.thigh), nd, dev + g.collapseDrop * c);
+  const el = { x: sh.x, y: -0.05 }, wr = { x: el.x + 0.08, y: -0.05 };
+  const back = { x: -u.x, y: -u.y }, t = g.top;
+  const tsh = mv(sh, nu, t.sh), tel = mv(tsh, back, C.arm1);
+  const top = { sh: tsh, el: tel, wr: mv(tel, back, C.arm2), hi: mv(hi, nu, t.hi), kn: mv(kn, nu, t.kn), an: mv(an, nu, t.an),
+    he: mv(mv(an, nu, t.an), back, 0.05), fo: mv(mv(an, nu, t.an), u, 0.02) };
+  const ear = mv(mv(sh, u, C.neck), nu, t.sh / 2);
+  return { frontal: true, top, sh, el, wr, hi, kn, an, he: mv(an, back, 0.05), fo: mv(an, u, 0.02), ear, hv: u, fv: perp(u), hand: u };
+}
+
+/** Puente a una pierna, de lado; dev = cadera caída (m), c = colapso 0..1. El lado lejano es la pierna levantada. */
+function bridgePose(dev, c) {
+  const g = C.bridge, S = { x: 0, y: g.shoulderY }, dist = C.torso + C.thigh;
+  const kx = Math.sqrt(dist ** 2 - C.shank ** 2), K = { x: kx, y: g.shoulderY - C.shank }, A = { x: kx, y: g.shoulderY };
+  const d = { x: (K.x - S.x) / dist, y: (K.y - S.y) / dist }, nd = { x: -d.y, y: d.x };
+  const H = mv(mv(S, d, C.torso), nd, dev + g.collapseDrop * c);
+  const fan = mv(K, d, C.shank);
+  return { sh: S, el: { x: 0.3, y: -0.05 }, wr: { x: 0.3 + C.arm2, y: -0.05 }, hi: H, kn: K, an: A,
+    he: { x: A.x - 0.04, y: -0.02 }, fo: { x: A.x + 0.13, y: -0.03 },
+    farPts: { kn: K, an: fan, he: mv(fan, d, 0.05), fo: mv(fan, d, 0.13) },
+    ear: { x: -0.2, y: -0.1 }, hv: { x: -1, y: 0 }, fv: perp({ x: -1, y: 0 }), hand: { x: 1, y: 0 } };
 }
 
 // ---- Pruebas con barra: dominadas y fondos (la persona mira hacia +x, manos fijas en la barra) ------------------------
@@ -5282,11 +5363,13 @@ function repState(plan, t) {
 }
 
 function poseAt(plan, t) {
-  if (plan.test === 'plank') {
+  if (SOSTENIDAS.includes(plan.test)) {
     const g = C.plank;
     let dev = 0;
     for (const e of plan.sag) dev += e.depth * smooth((t - e.t) / g.ramp) * (1 - smooth((t - e.end) / g.ramp));
     const c = plan.collapseAt == null ? 0 : smooth((t - plan.collapseAt) / g.collapseDur);
+    if (plan.test === 'sideplank') return sidePlankPose(dev, c);
+    if (plan.test === 'bridge') return bridgePose(dev, c);
     return plankPose(dev, c, g.breath * Math.sin(2 * Math.PI * t / g.breathPeriod));
   }
   const r = repState(plan, t);
@@ -5297,14 +5380,14 @@ function poseAt(plan, t) {
 }
 
 function resolve(test, opts = {}) {
-  if (!['pushup', 'squat', 'plank', 'pullup', 'dip'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
+  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
   return { ...opts, fps: opts.fps ?? C.fps, noise: opts.noise ?? C.noise, seed: opts.seed ?? C.seed, aspect: opts.aspect ?? C.aspect,
     facing: opts.facing ?? 'right', variant: opts.variant ?? (opts.sex === 'F' ? 'knees' : 'toes'),
     cameraRoll: opts.cameraRoll ?? 0, cameraPitch: opts.cameraPitch ?? 0 };
 }
 
 function makePlan(test, o) {
-  const plan = test === 'plank' ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
+  const plan = SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
   plan.test = test; plan.variant = o.variant;
   const B = camBasis(o.cameraRoll, o.cameraPitch);
   Object.assign(plan.meta, { test, fps: o.fps, duration: plan.total,
@@ -7005,7 +7088,13 @@ function classify(test, value, profile = S.profile) {
   if (test === 'squat') return classifySquats({ age, sex, reps: value });
   if (test === 'pullup') return classifyPullups({ age, sex, reps: value });
   if (test === 'dip') return classifyDips({ age, sex, reps: value });
-  return classifyPlank({ age, sex, seconds: value });
+  if (test === 'plank') return classifyPlank({ age, sex, seconds: value });
+  return null;   // plancha lateral y puente: sin baremo por edad y sexo
+}
+
+/** Pruebas de tiempo sostenido (reloj en vez de repeticiones). */
+function sostenida(test) {
+  return TESTS[test]?.unit === 's';
 }
 
 function normsFor(test) {
@@ -7235,7 +7324,7 @@ function openIntro(test, dominio = null) {
   $('intro-kicker').textContent = `${numeroPrueba(t)} · ${t.measures}`;
   $('intro-title').textContent = t.name;
   const variant = test === 'pushup' ? (S.profile.sex === 'F' ? ' Según el protocolo CSEP, en mujeres se hace con apoyo de rodillas.' : ' Según el protocolo CSEP, en hombres se hace desde la punta de los pies.') : '';
-  $('intro-sub').textContent = (test === 'plank' ? 'Cuenta los segundos que mantienes la posición correcta.' : 'Cuenta solo las repeticiones completas y con buena técnica.') + variant;
+  $('intro-sub').textContent = (sostenida(test) ? 'Cuenta los segundos que mantienes la posición correcta.' : 'Cuenta solo las repeticiones completas y con buena técnica.') + variant;
   $('intro-diagram').innerHTML = placementSVG(test);
   $('intro-setup').innerHTML = t.setup.map((s, i) => `<li><span class="k">${String(i + 1).padStart(2, '0')}</span><span>${esc(s)}</span></li>`).join('');
   const { notes } = normsFor(test);
@@ -7247,6 +7336,10 @@ function openIntro(test, dominio = null) {
     $('intro-kicker').textContent = 'Árbol de habilidades · prueba de dominio';
     $('intro-title').textContent = dominio.nombre;
     $('intro-sub').textContent = `${textoMeta(dominio)} Si llegas, queda dominado y se desbloquea lo que sigue. No entra en tu evaluación.`;
+    if (t.protocolo) {
+      $('intro-proto').innerHTML = t.protocolo.map((x) => `<li><span class="k" aria-hidden="true">·</span><span>${esc(x)}</span></li>`).join('');
+      $('intro-proto-lbl').textContent = `Protocolo · ${t.fuente}`;
+    }
   }
   show('intro');
 }
@@ -7294,7 +7387,7 @@ const Runner = {
     $('btn-start').disabled = true;
     $('btn-start').textContent = mode === 'video' ? 'Analizar video' : mode === 'demo' ? 'Iniciar demostración' : 'Iniciar · cuenta de 5 s';
     $('replog').innerHTML = '';
-    $('replog-wrap').hidden = test === 'plank';
+    $('replog-wrap').hidden = sostenida(test);
     $('cue-bar').hidden = true;
     $('stage-grid').hidden = mode !== 'demo';
     $('video').hidden = mode === 'demo';
@@ -7612,6 +7705,7 @@ const Runner = {
    * como máximo). De frente no se mide la rodilla ni el codo y las repeticiones no se cuentan, sin que se note.
    */
   revisarLado(joints, t) {
+    if (this.test === 'sideplank') return;   // la plancha lateral se mira de frente a propósito
     const r = vistaDeFrente(joints.j2);
     if (r == null || r <= EX_CONFIG.common.sideViewMax) { this.frenteDesde = null; return; }
     if (this.frenteDesde == null) { this.frenteDesde = t; return; }
@@ -7710,7 +7804,7 @@ const Runner = {
     ctx.drawImage(ov, 0, 0, canvas.width, canvas.height);
     const val = this.st?.value;
     if (val != null) {
-      const txt = this.test === 'plank' ? `${mmss(val)}` : `${val} válidas`;
+      const txt = sostenida(this.test) ? `${mmss(val)}` : `${val} válidas`;
       ctx.font = `600 ${Math.round(canvas.height / 16)}px sans-serif`;
       ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, ctx.measureText(txt).width + 32, canvas.height / 11);
       ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(txt, 16, canvas.height / 22);
@@ -7735,7 +7829,7 @@ const Runner = {
     const ss = this.sensorState();
     this.sensorLock = ss?.lastStill?.source === 'sensor' ? ss.lastStill : null;
     this.analyzer.start(t);
-    if (this.test !== 'plank') this.empezo = performance.now();   // Vector se desvanece desde aquí (la plancha, al partir el reloj)
+    if (!sostenida(this.test)) this.empezo = performance.now();   // Vector se desvanece desde aquí (la plancha, al partir el reloj)
     this.phase = 'active';
     this.startT = t;
     this.vigilarCuadros();
@@ -7743,7 +7837,7 @@ const Runner = {
     // la gente acomodándose antes de empezar.
     this.jitter?.reset();
     this.avisoCalidad = 0;
-    Voice.say(this.test === 'plank' ? 'Mantén la posición' : 'Comienza', true);
+    Voice.say(sostenida(this.test) ? 'Mantén la posición' : 'Comienza', true);
     if (immediate) this.cue(null);
   },
 
@@ -7769,7 +7863,7 @@ const Runner = {
       this.setPos(null, 'Análisis detenido. Toca «Analizar video» para empezar de nuevo.');
       return;
     }
-    if (this.phase === 'active' && this.test === 'plank' && this.st?.phase === 'waiting') {
+    if (this.phase === 'active' && sostenida(this.test) && this.st?.phase === 'waiting') {
       // El reloj de la plancha nunca partió: esto es cancelar, no un resultado.
       return this.notStarted('Prueba detenida', 'El reloj no alcanzó a partir.');
     }
@@ -8014,7 +8108,7 @@ const Runner = {
       // decir que la posición está mal sería mentira. Solo en 'malo': los
       // umbrales todavía son provisorios y avisar de más desgasta el aviso.
       if (c.ok && this.jitter?.nivel() === 'malo') this.cue({ level: "warn", msg: Cal.MENSAJE.malo });
-    } else if (this.phase === 'arming' && this.test === 'plank') {
+    } else if (this.phase === 'arming' && sostenida(this.test)) {
       this.beginActive(frame.t); // el analizador de la plancha espera solo el segundo sostenido antes de partir el reloj
     } else if (this.phase === 'arming') {
       let c = this.analyzer.check(joints);
@@ -8164,7 +8258,7 @@ const Runner = {
   /* ---------------- HUD ---------------- */
 
   setHudIdle() {
-    const plank = this.test === 'plank';
+    const plank = sostenida(this.test);
     $('hud-tl-lbl').textContent = plank ? 'Línea corporal' : 'Tiempo';
     $('hud-tl').textContent = plank ? '—' : '0:00';
     $('hud-tr-lbl').textContent = plank ? 'Tiempo' : 'Válidas';
@@ -8174,10 +8268,10 @@ const Runner = {
   },
 
   updateHud(st) {
-    const plank = this.test === 'plank';
+    const plank = sostenida(this.test);
     const el = ((this.frame?.t ?? this.startT) - this.startT) / 1000;
     if (plank) {
-      $('hud-tl').textContent = deg(st.metrics?.line);
+      $('hud-tl').textContent = deg(this.test === 'bridge' ? st.metrics?.hip : st.metrics?.line);
       $('hud-tr').textContent = mmss(st.value || 0);
       $('hud-tr-sub').textContent = `avisos: ${st.log?.length || 0}` + (st.phase === 'waiting' ? ' · esperando posición' : '');
     } else {
@@ -8224,9 +8318,9 @@ const Runner = {
       if (ev.type === 'rep') { Sound.beep(1046, 0.08, 0.12); Voice.say(String(st.value), true); }
       else if (ev.type === 'invalid') { Sound.beep(330, 0.18, 0.15); Voice.say(ev.msg || 'No válida', true); }
       else if (ev.type === 'cue') { Voice.say(this.detalle(ev.msg), true); }
-      else if (ev.type === 'start' && this.test === 'plank') { Voice.say('Tiempo corriendo', true); this.empezo = performance.now(); }
+      else if (ev.type === 'start' && sostenida(this.test)) { Voice.say('Tiempo corriendo', true); this.empezo = performance.now(); }
     }
-    if (this.test === 'plank' && st.phase === 'active') {
+    if (sostenida(this.test) && st.phase === 'active') {
       const s = Math.floor(st.value || 0);
       if (s > 0 && s % 15 === 0 && s !== this.lastCount) { this.lastCount = s; Voice.say(`${s} segundos`); }
     }
@@ -8316,18 +8410,18 @@ const Runner = {
 
   finish(st, reason) {
     if (this.phase === 'ended') return;
-    if (this.test === 'plank' && !(st?.value > 0)) { this.notStarted(); return; }
+    if (sostenida(this.test) && !(st?.value > 0)) { this.notStarted(); return; }
     // Flexiones/sentadillas: una prueba sin ninguna repetición juzgada (cancelada, o nadie se movió) no es un resultado.
-    if (this.test !== 'plank' && !(st?.log?.length > 0)) { this.notStarted('No registré repeticiones'); return; }
+    if (!sostenida(this.test) && !(st?.log?.length > 0)) { this.notStarted('No registré repeticiones'); return; }
     this.phase = 'ended';
     this.running = false;
     this.dejarDeVigilar();
     WakeLock.off();
     try { $('video').pause(); } catch { /* ignore */ }
     const endReason = reason || st?.endReason || 'manual';
-    Voice.say(this.test === 'plank' ? `Fin. ${Math.floor(st.value || 0)} segundos` : `Fin. ${st.value || 0} válidas`, true);
+    Voice.say(sostenida(this.test) ? `Fin. ${Math.floor(st.value || 0)} segundos` : `Fin. ${st.value || 0} válidas`, true);
     Sound.beep(523, 0.3, 0.15);
-    const value = this.test === 'plank' ? Math.round((st.value || 0) * 10) / 10 : (st.value || 0);
+    const value = sostenida(this.test) ? Math.round((st.value || 0) * 10) / 10 : (st.value || 0);
     const result = { value, invalid: st.invalid || 0, endReason, mode: this.mode, date: new Date().toISOString(), log: (st.log || []).slice(0, 200),
       calidad: this.jitter?.resumen() || null,
       captura: this.capturaAhora(),
@@ -8377,6 +8471,8 @@ function buildDemo(test, sex) {
       // Barra: las sesiones de demostración que propuso José (las revisa test/barra-conteo.test.mjs).
       : test === 'pullup' ? { reps: 8, kinds: { 3: 'kip' }, release: true, seed: 3, fps: 30, noise: 0.003 }
       : test === 'dip' ? { reps: 11, kinds: { 4: 'no_lockout', 9: 'shallow', 10: 'shallow' }, seed: 9, fps: 30, noise: 0.003 }
+      // Puente: una bajada leve que se corrige (una más honda pasaría el corte de 10° y terminaría la prueba).
+      : test === 'bridge' ? { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.04, recover: true }], collapseAt: 46, seed: 5, fps: 30, noise: 0.002 }
       : { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.12, recover: true }], collapseAt: 46, sex, seed: 5, fps: 30, noise: 0.002 };
   const s = synthSession(test, opts);
   // Caja que encierra todo el movimiento (unidades de imagen corregidas por aspecto) para encuadrar en pantalla.
@@ -9164,7 +9260,7 @@ function bind() {
     if (!L?.rec?.length) return;
     const r = L.result, nombre = TESTS[L.test].name;
     const datos = esqueletoParaCompartir(L.rec, { test: L.test, value: r.value, invalid: r.invalid, date: r.date, reglas: r.reglas, nombres: [...H36M.names] });
-    const html = visor3dHtml(datos, { titulo: `${nombre} · ${num(r.value, L.test === 'plank' ? 1 : 0)} ${TESTS[L.test].unitLong}`, huesos: H36M.bones, izq: H36M.left, der: H36M.right });
+    const html = visor3dHtml(datos, { titulo: `${nombre} · ${num(r.value, sostenida(L.test) ? 1 : 0)} ${TESTS[L.test].unitLong}`, huesos: H36M.bones, izq: H36M.left, der: H36M.right });
     const ok = await guardarArchivo(nombreArchivo(nombre, 'animacion 3d', 'html'), new Blob([html], { type: 'text/html' }));
     guardarMsg(ok ? 'Listo: ábrelo en el navegador y gíralo con el dedo.' : '');
   });

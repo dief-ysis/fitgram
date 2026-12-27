@@ -23,6 +23,12 @@ const SYNTH_CONFIG = Object.freeze({
     collapseDur: 1.2,
     cueWindow: 5, cueLag: 1.45, restoreLag: 0.8, collapseLag: 1.45,   // solo para el pronóstico: ventana de aviso del CONTRACT; retrasos medidos del analizador (s)
     collapse: Object.freeze({ hip: 0.23, knee: 0.21, ankle: 0.22 }), cam: [0.45, -0.4, 3.4] }),
+  // Plancha lateral vista DE FRENTE: el lado de abajo (izquierdo) apoya el antebrazo; el de arriba queda encima, separado
+  // por el ancho del cuerpo (offsets en m, perpendiculares a la línea del cuerpo). collapse = la cadera cae al suelo.
+  sideplank: Object.freeze({ rise: 0.30, top: Object.freeze({ sh: 0.36, hi: 0.30, kn: 0.12, an: 0.09 }), collapseDrop: 0.3,
+    cam: [0.7, -0.35, 3.4] }),
+  // Puente a una pierna visto de lado: hombros en el suelo, rodilla de apoyo a 90°, la otra pierna estirada en línea con el muslo.
+  bridge: Object.freeze({ shoulderY: -0.08, collapseDrop: 0.3, cam: [0.4, -0.3, 3.0] }),
   // Dominadas: la variable de la línea de tiempo es la subida (0 = colgado, 1 = arriba limpio con el mentón ~5 cm sobre la barra).
   // Barra a 2,3 m, muñeca 8 cm bajo el centro de la barra, medio agarre de 0,26 m (un poco más ancho que los hombros);
   // el brazo es una cadena plana cuyas articulaciones van a distancias laterales fijas (largos 3D exactos). shallow = mentón
@@ -43,6 +49,8 @@ const SYNTH_CONFIG = Object.freeze({
 
 // squat.bottom = 65°: con la canilla inclinada ~25°, eso es muslos paralelos al suelo (profundidad ACE).
 const C = SYNTH_CONFIG;
+// Pruebas de tiempo sostenido: comparten el plan de la plancha (episodios de cadera caída y colapso).
+const SOSTENIDAS = ['plank', 'sideplank', 'bridge'];
 const RAD = Math.PI / 180;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -111,8 +119,16 @@ function scenePoints(P, nearSide, mirror) {
     pts[i] = { x: (mirror ? -p.x : p.x) + (far ? C.farShift : 0), y: p.y, z: side === 'm' ? 0 : far ? lat : -lat, near: !far };
   };
   const lat = P.lat || {};
+  if (P.frontal) {                                  // vista de frente: los dos lados a la misma profundidad; el derecho usa P.top
+    const putF = (i, p) => { pts[i] = { x: p.x, y: p.y, z: 0, near: true }; };
+    for (const [i, , b, a] of FACE) putF(i, mv(mv(P.ear, P.fv, b), P.hv, a));
+    for (const [li, key] of JOINTS) { putF(li, P[key]); putF(li + 1, P.top[key] ?? P[key]); }
+    for (const [li] of HAND) { putF(li, P.wr); putF(li + 1, P.top.wr); }
+    return pts;
+  }
+  const alt = (side, key) => (P.farPts && side !== nearSide && P.farPts[key]) || P[key];   // otro largo para el lado lejano (puente)
   for (const [i, side, b, a] of FACE) put(i, side, mv(mv(P.ear, P.fv, b), P.hv, a), P.faceLat ? FACE_LAT[i] : C.zSide);
-  for (const [li, key] of JOINTS) { put(li, 'l', P[key], lat[key] ?? C.zSide); put(li + 1, 'r', P[key], lat[key] ?? C.zSide); }
+  for (const [li, key] of JOINTS) { put(li, 'l', alt('l', key), lat[key] ?? C.zSide); put(li + 1, 'r', alt('r', key), lat[key] ?? C.zSide); }
   for (const [li, k, across] of HAND) {
     const p = P.handPts ? P.handPts[li] : mv(mv(P.wr, P.hand, k), perp(P.hand), across);
     put(li, 'l', p, lat.hand ?? C.zSide); put(li + 1, 'r', p, lat.hand ?? C.zSide);
@@ -229,6 +245,34 @@ function plankPose(dev, c, breath) {
   }
   const el = { x: sh0.x, y: -0.05 };
   return { ...b, sh: sh0, el, wr: { x: el.x + C.arm2, y: -0.05 }, ...headOf(sh0, phi), hand: { x: 1, y: 0 } };
+}
+
+/** Plancha lateral, de frente; dev = cadera caída (m, hacia el suelo), c = colapso 0..1. */
+function sidePlankPose(dev, c) {
+  const g = C.sideplank, L = C.shank + C.thigh + C.torso, phi = Math.asin(g.rise / L);
+  const u = { x: Math.cos(phi), y: -Math.sin(phi) }, nd = { x: Math.sin(phi), y: Math.cos(phi) }, nu = { x: -nd.x, y: -nd.y };
+  const an = { x: 0, y: -0.05 }, kn = mv(an, u, C.shank), sh = mv(an, u, L);
+  const hi = mv(mv(an, u, C.shank + C.thigh), nd, dev + g.collapseDrop * c);
+  const el = { x: sh.x, y: -0.05 }, wr = { x: el.x + 0.08, y: -0.05 };
+  const back = { x: -u.x, y: -u.y }, t = g.top;
+  const tsh = mv(sh, nu, t.sh), tel = mv(tsh, back, C.arm1);
+  const top = { sh: tsh, el: tel, wr: mv(tel, back, C.arm2), hi: mv(hi, nu, t.hi), kn: mv(kn, nu, t.kn), an: mv(an, nu, t.an),
+    he: mv(mv(an, nu, t.an), back, 0.05), fo: mv(mv(an, nu, t.an), u, 0.02) };
+  const ear = mv(mv(sh, u, C.neck), nu, t.sh / 2);
+  return { frontal: true, top, sh, el, wr, hi, kn, an, he: mv(an, back, 0.05), fo: mv(an, u, 0.02), ear, hv: u, fv: perp(u), hand: u };
+}
+
+/** Puente a una pierna, de lado; dev = cadera caída (m), c = colapso 0..1. El lado lejano es la pierna levantada. */
+function bridgePose(dev, c) {
+  const g = C.bridge, S = { x: 0, y: g.shoulderY }, dist = C.torso + C.thigh;
+  const kx = Math.sqrt(dist ** 2 - C.shank ** 2), K = { x: kx, y: g.shoulderY - C.shank }, A = { x: kx, y: g.shoulderY };
+  const d = { x: (K.x - S.x) / dist, y: (K.y - S.y) / dist }, nd = { x: -d.y, y: d.x };
+  const H = mv(mv(S, d, C.torso), nd, dev + g.collapseDrop * c);
+  const fan = mv(K, d, C.shank);
+  return { sh: S, el: { x: 0.3, y: -0.05 }, wr: { x: 0.3 + C.arm2, y: -0.05 }, hi: H, kn: K, an: A,
+    he: { x: A.x - 0.04, y: -0.02 }, fo: { x: A.x + 0.13, y: -0.03 },
+    farPts: { kn: K, an: fan, he: mv(fan, d, 0.05), fo: mv(fan, d, 0.13) },
+    ear: { x: -0.2, y: -0.1 }, hv: { x: -1, y: 0 }, fv: perp({ x: -1, y: 0 }), hand: { x: 1, y: 0 } };
 }
 
 // ---- Pruebas con barra: dominadas y fondos (la persona mira hacia +x, manos fijas en la barra) ------------------------
@@ -419,11 +463,13 @@ function repState(plan, t) {
 }
 
 function poseAt(plan, t) {
-  if (plan.test === 'plank') {
+  if (SOSTENIDAS.includes(plan.test)) {
     const g = C.plank;
     let dev = 0;
     for (const e of plan.sag) dev += e.depth * smooth((t - e.t) / g.ramp) * (1 - smooth((t - e.end) / g.ramp));
     const c = plan.collapseAt == null ? 0 : smooth((t - plan.collapseAt) / g.collapseDur);
+    if (plan.test === 'sideplank') return sidePlankPose(dev, c);
+    if (plan.test === 'bridge') return bridgePose(dev, c);
     return plankPose(dev, c, g.breath * Math.sin(2 * Math.PI * t / g.breathPeriod));
   }
   const r = repState(plan, t);
@@ -434,14 +480,14 @@ function poseAt(plan, t) {
 }
 
 function resolve(test, opts = {}) {
-  if (!['pushup', 'squat', 'plank', 'pullup', 'dip'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
+  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
   return { ...opts, fps: opts.fps ?? C.fps, noise: opts.noise ?? C.noise, seed: opts.seed ?? C.seed, aspect: opts.aspect ?? C.aspect,
     facing: opts.facing ?? 'right', variant: opts.variant ?? (opts.sex === 'F' ? 'knees' : 'toes'),
     cameraRoll: opts.cameraRoll ?? 0, cameraPitch: opts.cameraPitch ?? 0 };
 }
 
 function makePlan(test, o) {
-  const plan = test === 'plank' ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
+  const plan = SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
   plan.test = test; plan.variant = o.variant;
   const B = camBasis(o.cameraRoll, o.cameraPitch);
   Object.assign(plan.meta, { test, fps: o.fps, duration: plan.total,
