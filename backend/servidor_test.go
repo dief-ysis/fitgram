@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -155,3 +156,53 @@ func TestCORSSoloOrigenPermitido(t *testing.T) {
 }
 
 func toJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+func TestBorrarCuentaBorraTodo(t *testing.T) {
+	s, h := nuevo(t)
+	tok := registrar(t, h, "borrame")
+	pedir(t, h, "PUT", "/api/avance", tok, map[string]any{"version": 0, "datos": map[string]any{"x": 1}})
+	if c, _ := pedir(t, h, "DELETE", "/api/cuenta", tok, nil); c != http.StatusNoContent {
+		t.Fatal(c)
+	}
+	var n int
+	s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM usuarios) + (SELECT COUNT(*) FROM sesiones) + (SELECT COUNT(*) FROM avances)`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("quedaron %d filas", n)
+	}
+	if c, _ := pedir(t, h, "GET", "/api/avance", tok, nil); c != http.StatusUnauthorized {
+		t.Fatal("el token sigue sirviendo", c)
+	}
+	// El apodo queda libre otra vez.
+	registrar(t, h, "borrame")
+}
+
+func TestLimiteDeIntentos(t *testing.T) {
+	s, h := nuevo(t)
+	registrar(t, h, "ana")
+	for i := 0; i < maxFallos; i++ {
+		if c, _ := pedir(t, h, "POST", "/api/sesion", "", credenciales{"ana", "equivocada"}); c != http.StatusUnauthorized {
+			t.Fatal(i, c)
+		}
+	}
+	// Bloqueado aunque ahora traiga la clave buena, y sin importar mayúsculas.
+	if c, _ := pedir(t, h, "POST", "/api/sesion", "", credenciales{"ANA", "clave-segura-1"}); c != http.StatusTooManyRequests {
+		t.Fatal(c)
+	}
+	// Pasada la ventana, vuelve a poder entrar.
+	t0 := time.Now()
+	s.ahora = func() time.Time { return t0.Add(ventanaIntentos + time.Minute) }
+	if c, _ := pedir(t, h, "POST", "/api/sesion", "", credenciales{"ana", "clave-segura-1"}); c != http.StatusOK {
+		t.Fatal(c)
+	}
+}
+
+func TestLimiteDeRegistros(t *testing.T) {
+	_, h := nuevo(t)
+	for i := 1; i < maxRegistros; i++ { // 29 aquí y «ultimo» completan el cupo de la hora
+		registrar(t, h, "usuario"+strconv.Itoa(i))
+	}
+	registrar(t, h, "ultimo")
+	if c, _ := pedir(t, h, "POST", "/api/registro", "", credenciales{"sobra", "clave-segura-1"}); c != http.StatusTooManyRequests {
+		t.Fatal(c)
+	}
+}

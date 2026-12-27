@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -19,6 +20,11 @@ import (
 const (
 	duracionSesion = 90 * 24 * time.Hour
 	maxAvance      = 512 << 10 // 512 KB: el avance de una persona pesa unos pocos KB
+	// El servidor está abierto a internet por Funnel: sin límite se puede probar claves sin parar o llenar el disco
+	// de cuentas. Detrás de Funnel todas las peticiones llegan desde la misma dirección, así que se cuenta por apodo.
+	ventanaIntentos = 15 * time.Minute
+	maxFallos       = 10 // claves equivocadas por apodo en la ventana
+	maxRegistros    = 30 // cuentas nuevas por hora, en total
 )
 
 var apodoValido = regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,24}$`)
@@ -28,10 +34,14 @@ type Servidor struct {
 	origen  string // origen permitido por CORS, ej. https://dief-ysis.github.io
 	ahora   func() time.Time
 	costoBC int
+
+	mu        sync.Mutex
+	fallos    map[string][]time.Time // apodo en minúsculas → claves equivocadas recientes
+	registros []time.Time
 }
 
 func NuevoServidor(db *sql.DB, origen string) *Servidor {
-	return &Servidor{db: db, origen: origen, ahora: time.Now, costoBC: bcrypt.DefaultCost}
+	return &Servidor{db: db, origen: origen, ahora: time.Now, costoBC: bcrypt.DefaultCost, fallos: map[string][]time.Time{}}
 }
 
 func (s *Servidor) Rutas() http.Handler {
@@ -44,6 +54,7 @@ func (s *Servidor) Rutas() http.Handler {
 	m.HandleFunc("DELETE /api/sesion", s.conSesion(s.cerrarSesion))
 	m.HandleFunc("GET /api/avance", s.conSesion(s.leerAvance))
 	m.HandleFunc("PUT /api/avance", s.conSesion(s.guardarAvance))
+	m.HandleFunc("DELETE /api/cuenta", s.conSesion(s.borrarCuenta))
 	return s.cors(m)
 }
 
@@ -65,6 +76,10 @@ func (s *Servidor) registro(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(c.Clave) < 8 || len(c.Clave) > 72 { // bcrypt ignora lo que pasa de 72 bytes
 		fallar(w, http.StatusBadRequest, "La clave debe tener entre 8 y 72 caracteres.")
+		return
+	}
+	if !s.cupoRegistro() {
+		fallar(w, http.StatusTooManyRequests, "Se crearon muchas cuentas en poco rato. Intenta en una hora.")
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(c.Clave), s.costoBC)
@@ -90,12 +105,17 @@ func (s *Servidor) iniciarSesion(w http.ResponseWriter, r *http.Request) {
 	if !leerJSON(w, r, &c) {
 		return
 	}
+	if s.bloqueado(c.Apodo) {
+		fallar(w, http.StatusTooManyRequests, "Demasiados intentos con este apodo. Espera 15 minutos.")
+		return
+	}
 	var id int64
 	var hash []byte
 	err := s.db.QueryRow(`SELECT id, clave_hash FROM usuarios WHERE apodo = ?`, c.Apodo).Scan(&id, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Comparar igual contra un hash cualquiera, para no revelar por el tiempo de respuesta qué apodos existen.
 		bcrypt.CompareHashAndPassword(hashFalso, []byte(c.Clave))
+		s.anotarFallo(c.Apodo)
 		fallar(w, http.StatusUnauthorized, "Apodo o clave incorrectos.")
 		return
 	}
@@ -104,10 +124,68 @@ func (s *Servidor) iniciarSesion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(c.Clave)) != nil {
+		s.anotarFallo(c.Apodo)
 		fallar(w, http.StatusUnauthorized, "Apodo o clave incorrectos.")
 		return
 	}
+	s.mu.Lock()
+	delete(s.fallos, strings.ToLower(c.Apodo))
+	s.mu.Unlock()
 	s.entregarSesion(w, http.StatusOK, id)
+}
+
+// recientes deja solo los momentos dentro de la ventana.
+func (s *Servidor) recientes(ts []time.Time, ventana time.Duration) []time.Time {
+	desde := s.ahora().Add(-ventana)
+	out := ts[:0]
+	for _, t := range ts {
+		if t.After(desde) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (s *Servidor) bloqueado(apodo string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := strings.ToLower(apodo)
+	s.fallos[k] = s.recientes(s.fallos[k], ventanaIntentos)
+	if len(s.fallos[k]) == 0 {
+		delete(s.fallos, k)
+	}
+	return len(s.fallos[k]) >= maxFallos
+}
+
+func (s *Servidor) anotarFallo(apodo string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.fallos) > 10000 {
+		// shortcut: con un ataque de miles de apodos distintos se olvidan todos los fallos; si pasa, guardar en SQLite.
+		s.fallos = map[string][]time.Time{}
+	}
+	k := strings.ToLower(apodo)
+	s.fallos[k] = append(s.fallos[k], s.ahora())
+}
+
+func (s *Servidor) cupoRegistro() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.registros = s.recientes(s.registros, time.Hour)
+	if len(s.registros) >= maxRegistros {
+		return false
+	}
+	s.registros = append(s.registros, s.ahora())
+	return true
+}
+
+// borrarCuenta borra a la persona y, por ON DELETE CASCADE, sus sesiones y su avance (Ley 21.719).
+func (s *Servidor) borrarCuenta(w http.ResponseWriter, r *http.Request, u ctxUsuario) {
+	if _, err := s.db.Exec(`DELETE FROM usuarios WHERE id = ?`, u); err != nil {
+		fallar(w, http.StatusInternalServerError, "No se pudo borrar la cuenta.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 var hashFalso, _ = bcrypt.GenerateFromPassword([]byte("clave-que-nadie-usa"), bcrypt.DefaultCost)
@@ -190,7 +268,11 @@ func (s *Servidor) guardarAvance(w http.ResponseWriter, r *http.Request, u ctxUs
 	}
 	nueva, err := s.escribirAvance(u, a.Version, a.Datos)
 	if errors.Is(err, errVersionAtrasada) {
-		actual, _ := s.avanceDe(u)
+		actual, err := s.avanceDe(u)
+		if err != nil {
+			fallar(w, http.StatusInternalServerError, "Error del servidor.")
+			return
+		}
 		responder(w, http.StatusConflict, map[string]any{"error": "Otro dispositivo guardó antes. Combina y vuelve a intentar.", "actual": actual})
 		return
 	}
