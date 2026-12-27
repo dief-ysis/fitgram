@@ -46,6 +46,7 @@ function crearCliente(base, fetchFn = (...a) => fetch(...a)) {
     salir: (token) => pedir('DELETE', '/api/sesion', token),
     leer: (token) => pedir('GET', '/api/avance', token),
     guardar: (token, version, datos) => pedir('PUT', '/api/avance', token, { version, datos }),
+    borrarCuenta: (token) => pedir('DELETE', '/api/cuenta', token),
   };
 }
 

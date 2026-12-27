@@ -2510,6 +2510,15 @@ function bindCuenta() {
     guardarCuenta({ servidor: c.servidor });
     renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
   });
+  $('btn-cuenta-borrar').addEventListener('click', async () => {
+    const c = leerCuenta();
+    if (!c.token || !window.confirm(`¿Borrar la cuenta ${c.apodo} y todo lo guardado en el servidor? No se puede deshacer. Lo de este teléfono se queda.`)) return;
+    clearTimeout(syncPendiente);
+    const r = await Nube.crearCliente(c.servidor).borrarCuenta(c.token);
+    if (!r.ok && r.status !== 401) { renderCuenta(r.data.error || 'No se pudo borrar la cuenta. Intenta de nuevo.', true); return; }
+    guardarCuenta({ servidor: c.servidor });
+    renderCuenta('Cuenta borrada del servidor. Tus datos siguen en este teléfono.');
+  });
   renderCuenta();
   // Al abrir la app trae lo que haya en el servidor; al salir de ella, sube lo pendiente.
   if (navigator.onLine !== false) sincronizarCuenta();
