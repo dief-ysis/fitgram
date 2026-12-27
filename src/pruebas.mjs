@@ -213,4 +213,9 @@ const END_TEXT = {
   video_end: 'terminó el video',
 };
 
-export { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT };
+/** Pruebas de tiempo sostenido (reloj en vez de repeticiones). */
+function sostenida(test) {
+  return TESTS[test]?.unit === 's';
+}
+
+export { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT, sostenida };
