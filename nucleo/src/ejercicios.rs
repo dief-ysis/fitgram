@@ -92,6 +92,26 @@ static CONFIG: &[(&str, &[(&str, f64)])] = &[
         ("maxRepSec", 8.0),          // revisión: una repetición lenta en curso puede durar esto antes de la regla de pausa
         ("maxInvalidInRow", 2.0),    // CONTRACT: repeticiones no válidas seguidas que terminan la prueba ('technique')
     ]),
+    ("row", &[  // dominada australiana: FitnessGram «modified pull-up» (Cooper Institute, 2010): cuerpo recto, talones en el suelo
+        ("topElbow", 145.0),         // CONTRACT / CSEP: brazos extendidos (150°) con 5° de tolerancia por el error del ángulo.
+                                     // 29-nov, esqueleto de David del 26-nov: estirado oscila entre 144 y 156°
+        ("bottomElbow", 95.0),       // ⚖️ ingeniería: FitnessGram pide el pecho a la elástica (18–20 cm bajo la barra); codo a ~90°
+        ("descentElbow", 140.0),     // ingeniería: histéresis, la repetición parte cuando el codo baja de esto
+        ("partialRise", 30.0),       // ingeniería: una subida de >= 30° después del fondo ...
+        ("partialDrop", 12.0),       // ... que vuelve a caer 12° antes de extender ...
+        ("partialHoldSec", 0.25),    // ... y se queda abajo este tiempo = repetición incompleta ("Extiende los brazos")
+        ("minLine", 163.0),          // CONTRACT ~155; ajustado: 163 = ~9 cm de desvío de la cadera respecto de hombro-tobillo
+        ("minLineKnees", 160.0),     // la misma tolerancia en la línea hombro-cadera-rodilla (variante de rodillas)
+        ("lineHoldSec", 0.3),        // ingeniería: la línea debe quedar bajo minLine este tiempo en una repetición
+        ("startTorsoMin", 5.0), ("startTorsoMax", 60.0), // ingeniería ⚖️: cuerpo bajo la barra, inclinado
+        ("handAboveMin", 0.5),       // ingeniería: manos >= 0,5 troncos sobre los hombros (colgado de la barra)
+        ("attemptElbow", 125.0),     // ingeniería: una bajada que nunca pasa de esto es un titubeo (se ignora)
+        ("startElbowMin", 145.0),    // = topElbow: brazos extendidos antes de empezar
+        ("pauseSec", 4.0),           // CONTRACT: ninguna repetición en este tiempo después de la primera -> 'pause'
+        ("firstRepSec", 15.0),       // CONTRACT: ninguna repetición este tiempo después del inicio -> 'pause'
+        ("maxRepSec", 8.0),          // revisión: una repetición lenta en curso puede durar esto antes de la regla de pausa
+        ("maxInvalidInRow", 2.0),    // CONTRACT: repeticiones no válidas seguidas que terminan la prueba ('technique')
+    ]),
     ("squat", &[
         ("standKnee", 160.0),        // CONTRACT: de pie = rodilla >= 160 ...
         ("standTorso", 60.0),        // ingeniería: ... y torso >= 60° respecto de la horizontal
@@ -247,6 +267,7 @@ pub static MENSAJES: &[(&str, &str)] = &[
     ("hangPos", "Cuélgate de la barra con los brazos estirados"),
     ("wallPos", "Apoya las manos en la pared con el cuerpo inclinado"),
     ("benchDipPos", "Apoya las manos en el banco detrás de ti, brazos estirados"), ("inclinePos", "Apoya las manos en un banco o una mesa"), ("hangStraight", "Estira los brazos, solo cuélgate"),
+    ("rowPos", "Acuéstate bajo la barra, talones en el suelo y brazos estirados"), ("rowHigh", "Sube el pecho hasta la barra"),
 ];
 static FIN: &[(&str, &str)] = &[
     ("manual", "Prueba terminada"), ("technique", "Fin: técnica no válida"), ("pause", "Fin: pausa muy larga"),
@@ -420,6 +441,7 @@ enum Prueba {
     InclinePush,
     GluteBridge,
     BenchDip,
+    Row,
 }
 
 impl Prueba {
@@ -437,6 +459,7 @@ impl Prueba {
             Prueba::InclinePush => "inclinepush",
             Prueba::GluteBridge => "glutebridge",
             Prueba::BenchDip => "benchdip",
+            Prueba::Row => "row",
         }
     }
     fn barra(self) -> bool {
@@ -444,7 +467,7 @@ impl Prueba {
     }
     /// Flexiones de brazos y sus variantes más fáciles (mismas reglas, otro ángulo del cuerpo).
     fn flexion(self) -> bool {
-        matches!(self, Prueba::Pushup | Prueba::WallPush | Prueba::InclinePush)
+        matches!(self, Prueba::Pushup | Prueba::WallPush | Prueba::InclinePush | Prueba::Row)
     }
     /// Pruebas de tiempo sostenido (máquina Plancha).
     fn sostenida(self) -> bool {
@@ -452,7 +475,7 @@ impl Prueba {
     }
     /// Cuántas señales se suavizan.
     fn nsig(self) -> usize {
-        if self.barra() || matches!(self, Prueba::Bridge | Prueba::BenchDip) { NSIG } else { 10 }
+        if self.barra() || matches!(self, Prueba::Bridge | Prueba::BenchDip | Prueba::Row) { NSIG } else { 10 }
     }
 }
 
@@ -485,7 +508,7 @@ fn elegir_lado(j2: &[P], prev: Option<usize>) -> usize {
 fn claves(prueba: Prueba, rodillas: bool) -> &'static [usize] {
     match prueba {
         Prueba::Pushup if rodillas => &[SHOULDER, ELBOWJ, WRIST, HIPJ, KNEEJ],
-        Prueba::Pushup | Prueba::WallPush | Prueba::InclinePush => &[SHOULDER, ELBOWJ, WRIST, HIPJ, ANKLE],
+        Prueba::Pushup | Prueba::WallPush | Prueba::InclinePush | Prueba::Row => &[SHOULDER, ELBOWJ, WRIST, HIPJ, ANKLE],
         Prueba::Squat => &[SHOULDER, HIPJ, KNEEJ, ANKLE],
         Prueba::Plank => &[SHOULDER, ELBOWJ, HIPJ, KNEEJ, ANKLE],
         Prueba::Pullup => &[SHOULDER, ELBOWJ, WRIST, HIPJ, KNEEJ, NOSE],
@@ -574,7 +597,7 @@ fn medir(jn: &Joints, lado: usize, prueba: Prueba, rodillas: bool) -> (bool, Sig
             sig[SIDEVIEW] = hypot(&[ls.x - rs.x, ls.y - rs.y]) / tronco;
         }
     }
-    if prueba.barra() || prueba == Prueba::BenchDip {
+    if prueba.barra() || matches!(prueba, Prueba::BenchDip | Prueba::Row) {
         senales_barra(j2, s, h, e, prueba, &mut sig);
     }
     (bueno, sig)
@@ -661,6 +684,14 @@ fn problema(prueba: Prueba, sm: &Sig, rodillas: bool, vaiven: f64) -> Option<&'s
             }
             if sm[ELBOW] < c(n, "startElbowMin") { return Some("extend"); }
             (sm[LINE] < c(n, "minLine")).then(|| msg_cadera(sm))
+        }
+        Prueba::Row => {
+            let k = |n: &str| c("row", n);
+            if !necesita(sm, &[TORSO, ELBOW, LINE, HANDSH]) { return Some("notVisible"); }
+            if de_frente(sm) { return Some("sideOn"); }
+            if sm[TORSO] < k("startTorsoMin") || sm[TORSO] > k("startTorsoMax") || sm[HANDSH] < k("handAboveMin") { return Some("rowPos"); }
+            if sm[ELBOW] < k("startElbowMin") { return Some("extend"); }
+            (sm[LINE] < k("minLine")).then(|| msg_cadera(sm))
         }
         Prueba::Squat => {
             if !necesita(sm, &[TORSO, KNEE]) { return Some("notVisible"); }
@@ -880,7 +911,7 @@ impl Repeticiones {
     }
     fn hondo(&self, sm: &Sig) -> bool {
         match self.prueba {
-            Prueba::Pushup | Prueba::WallPush | Prueba::InclinePush | Prueba::BenchDip => fin(sm[ELBOW]) && sm[ELBOW] <= self.k("bottomElbow"),
+            Prueba::Pushup | Prueba::WallPush | Prueba::InclinePush | Prueba::BenchDip | Prueba::Row => fin(sm[ELBOW]) && sm[ELBOW] <= self.k("bottomElbow"),
             Prueba::Squat => {
                 if fin(sm[HIPKNEE]) { sm[HIPKNEE] >= -self.k("parallelTol") } else { fin(sm[KNEE]) && sm[KNEE] <= self.k("bottomKnee") }
             }
@@ -910,6 +941,7 @@ impl Repeticiones {
             Prueba::Squat => "depth",
             Prueba::Pullup => "chinOver",
             Prueba::Dip => "dipDepth",
+            Prueba::Row => "rowHigh",
             _ => "lower",
         }
     }
@@ -924,7 +956,7 @@ impl Repeticiones {
     fn calidad(&self, cyc: &Ciclo) -> Option<&'static str> {
         let span = |k: usize| cyc.rng[k].map_or(0.0, |r| r.1 - r.0);
         match self.prueba {
-            Prueba::Pushup | Prueba::WallPush | Prueba::InclinePush => cyc.line_bad.then(|| if cyc.dev > 0.0 { "hipLow" } else { "hipHigh" }),
+            Prueba::Pushup | Prueba::WallPush | Prueba::InclinePush | Prueba::Row => cyc.line_bad.then(|| if cyc.dev > 0.0 { "hipLow" } else { "hipHigh" }),
             Prueba::Pullup => (span(HIP) > self.k("kipHipRange") || span(KNEE) > self.k("kipKneeRange") || span(HIPBAR) > self.k("kipSwing"))
                 .then_some("noSwing"),
             Prueba::Dip => (span(KNEE) > self.k("kickKneeRange")).then_some("noKick"),
@@ -1358,6 +1390,7 @@ impl Analizador {
             "inclinepush" => Prueba::InclinePush,
             "glutebridge" => Prueba::GluteBridge,
             "benchdip" => Prueba::BenchDip,
+            "row" => Prueba::Row,
             _ => return Err(format!("createAnalyzer: unknown test \"{}\"", crate::js::texto(op.get("test").unwrap_or(&Value::Null)))),
         };
         let variante = match op.get("variant") {

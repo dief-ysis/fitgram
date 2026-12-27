@@ -20,6 +20,8 @@ const SYNTH_CONFIG = Object.freeze({
   // Flexión en pared / inclinada: las manos apoyadas a esta altura (m), el cuerpo rígido como en flexiones desde los pies.
   wallpush: Object.freeze({ hands: 1.0, cam: [0.5, -0.75, 3.2] }),
   inclinepush: Object.freeze({ hands: 0.45, cam: [0.6, -0.5, 3.2] }),
+  // Dominada australiana: cuerpo recto que pivota en los talones, boca arriba; abajo (brazos estirados) a `phi0` grados del suelo.
+  row: Object.freeze({ phi0: 25, cam: [0.6, -0.55, 3.2] }),
   squat: Object.freeze({ repDur: 2.0, rest: 0.5, top: 172, bottom: 65, shallow: 125, noLockout: 140, wobble: 142,
     leanTop: 3, leanBottom: 35, lead: 1, tail: 1, cam: [0.1, -0.9, 3.0] }),
   plank: Object.freeze({ breath: 0.004, breathPeriod: 4.2, ramp: 0.5, sagDepth: 0.14, sagDur: 3,
@@ -240,6 +242,15 @@ function pushupPose(variant, elbow, dev) {
   const phi = bisect((p) => Math.hypot(R.sh(p).x - R.wrist.x, R.sh(p).y - R.wrist.y) - dArm(elbow), 0, R.maxPhi ?? 70);
   const b = body(R.knees, { x: 0, y: R.ty }, phi, dev);
   return { ...b, el: ik2(b.sh, R.wrist, C.arm1, C.arm2, 1), wr: R.wrist, ...headOf(b.sh, phi), hand: { x: 1, y: 0 } };
+}
+
+/** Dominada australiana: la barra queda fija donde llegan las manos con los brazos estirados; tirar acerca el hombro a ella. */
+function rowPose(elbow, dev) {
+  const R = rig('incline'), p0 = C.row.phi0;
+  const wr = mv(R.sh(p0), { x: -Math.sin(p0 * RAD), y: -Math.cos(p0 * RAD) }, dArm(C.pushup.top));
+  const phi = bisect((p) => dArm(elbow) - Math.hypot(R.sh(p).x - wr.x, R.sh(p).y - wr.y), p0, 89);
+  const b = body(false, { x: 0, y: 0 }, phi, dev);
+  return { ...b, el: ik2(b.sh, wr, C.arm1, C.arm2, -1), wr, ...headOf(b.sh, phi), hand: { x: 1, y: 0 } };
 }
 
 function squatPose(knee) {
@@ -511,11 +522,12 @@ function poseAt(plan, t) {
   if (plan.test === 'benchdip') return benchDipPose(v);
   if (plan.test === 'wallpush') return pushupPose('wall', v, dev);
   if (plan.test === 'inclinepush') return pushupPose('incline', v, dev);
+  if (plan.test === 'row') return rowPose(v, dev);
   return plan.test === 'pushup' ? pushupPose(plan.variant, v, dev) : squatPose(v);
 }
 
 function resolve(test, opts = {}) {
-  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang', 'wallpush', 'inclinepush', 'glutebridge', 'benchdip'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
+  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang', 'wallpush', 'inclinepush', 'glutebridge', 'benchdip', 'row'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
   return { ...opts, fps: opts.fps ?? C.fps, noise: opts.noise ?? C.noise, seed: opts.seed ?? C.seed, aspect: opts.aspect ?? C.aspect,
     facing: opts.facing ?? 'right', variant: opts.variant ?? (opts.sex === 'F' ? 'knees' : 'toes'),
     cameraRoll: opts.cameraRoll ?? 0, cameraPitch: opts.cameraPitch ?? 0 };
@@ -524,7 +536,7 @@ function resolve(test, opts = {}) {
 function makePlan(test, o) {
   // Colgarse: una dominada sin repeticiones (colgado quieto `seconds`); releaseAt = suelta la barra.
   const plan = test === 'hang' ? repPlan('pullup', { ...o, reps: 0, lead: o.releaseAt ?? o.seconds ?? 30 }, mulberry32(o.seed | 0))
-    : test === 'wallpush' || test === 'inclinepush' ? repPlan('pushup', o, mulberry32((o.seed ^ 0x9E3779B9) | 0))
+    : ['wallpush', 'inclinepush', 'row'].includes(test) ? repPlan('pushup', o, mulberry32((o.seed ^ 0x9E3779B9) | 0))
     : SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
   plan.test = test; plan.variant = o.variant;
   const B = camBasis(o.cameraRoll, o.cameraPitch);

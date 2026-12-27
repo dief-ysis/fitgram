@@ -141,3 +141,19 @@ test('puente de glúteo: sostenido cuenta todo el tiempo y la cadera que cae lo 
   assert.equal(st.endReason, 'position_lost');
   assert.ok(st.value >= 14.5 && st.value <= 17, st.value);
 });
+
+test('dominada australiana: cuenta como el pronóstico, con repeticiones buenas y malas', () => {
+  for (const o of [{ reps: 12 }, { reps: 10, invalidAt: [3, 4], kind: 'shallow' }, { reps: 10, invalidAt: [5], kind: 'sag' }]) {
+    const { st, meta } = contar('row', o);
+    assert.equal(st.value, meta.expectedValid, JSON.stringify(o));
+    assert.equal(st.invalid, meta.expectedInvalid, JSON.stringify(o));
+  }
+});
+
+test('dominada australiana: una flexión inclinada (manos abajo) no parte', () => {
+  const s = synthSession('inclinepush', { reps: 2, seed: 1 });
+  const a = createAnalyzer('row');
+  let r;
+  for (const f of s.frames.slice(0, 15)) r = a.check(toJoints(f));
+  assert.equal(r.ok, false);
+});
