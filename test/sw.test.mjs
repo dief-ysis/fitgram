@@ -62,3 +62,29 @@ test('index.html NO se precarga: si no, cada publicación obligaría a subir VER
   // pero el manejador del documento sí lo guarda al pasar por la red
   assert.match(sw, /networkFirst/);
 });
+
+test('al guardar el núcleo con otro ?v= se borran las copias anteriores, y nada más', async () => {
+  const limpiarViejas = loadFunction('sw.js', 'limpiarViejas');
+  const base = 'https://x.test/fitgram/';
+  let guardadas = ['wasm/fitgram_nucleo.wasm?v=a', 'wasm/fitgram_nucleo.wasm?v=b', 'wasm/vision_wasm_internal.wasm', 'models/pose_landmarker_lite.task']
+    .map((p) => ({ url: base + p }));
+  const cache = { keys: async () => guardadas, delete: async (k) => { guardadas = guardadas.filter((g) => g !== k); } };
+  await limpiarViejas(cache, { url: base + 'wasm/fitgram_nucleo.wasm?v=b' });
+  assert.deepEqual(guardadas.map((g) => g.url.slice(base.length)),
+    ['wasm/fitgram_nucleo.wasm?v=b', 'wasm/vision_wasm_internal.wasm', 'models/pose_landmarker_lite.task']);
+  await limpiarViejas(cache, { url: base + 'models/pose_landmarker_lite.task' }); // sin ?v=: no toca nada
+  assert.equal(guardadas.length, 3);
+});
+
+test('si cambia MediaPipe (lib/, su .wasm o los modelos), hay que subir VERSION en sw.js', async () => {
+  const { createHash } = await import('node:crypto');
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const version = sw.match(/const VERSION = '([^']+)'/)[1];
+  const h = createHash('sha256');
+  for (const f of ['lib/vision_bundle.mjs', 'lib/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm',
+    'models/pose_landmarker_full.task', 'models/pose_landmarker_lite.task']) h.update(readFileSync(new URL(`../${f}`, import.meta.url)));
+  // Los pesados se guardan para siempre: el .js nuevo con el .wasm viejo deja la detección rota en los teléfonos.
+  // Al actualizar MediaPipe: subir VERSION y poner aquí la huella nueva (juntas).
+  assert.deepEqual({ version, huella: h.digest('hex') },
+    { version: 'fitgram-v2', huella: '732284cf1d91ac8e81ed886bb67804b024f5431f46b77f4e0607db18b4a8505c' });
+});
