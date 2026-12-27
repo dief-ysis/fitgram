@@ -645,7 +645,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
         <input class="inp" id="cuenta-clave" type="password" autocomplete="current-password" maxlength="72">
         <div class="btn-row"><button class="btn sm" id="btn-cuenta-entrar" type="button">Entrar</button><button class="btn ghost sm" id="btn-cuenta-crear" type="button">Crear cuenta</button></div>
       </div>
-      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button></div>
+      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button><button class="btn ghost sm" id="btn-cuenta-borrar" type="button">Borrar mi cuenta</button></div>
       <div class="small" id="cuenta-estado" role="status"></div>
     </div>
     <div class="note small" id="prof-note"></div>
@@ -659,7 +659,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
     </div>
     <button class="link-btn" id="btn-reset" type="button">Borrar mis datos de este teléfono</button>
     <div class="note warn small" id="reset-confirm" hidden>
-      <p style="margin:0 0 10px">¿Borrar edad, sexo y resultados guardados en este teléfono?</p>
+      <p style="margin:0 0 10px">¿Borrar edad, sexo, resultados y árbol guardados en este teléfono? Si tienes cuenta, se cierra la sesión; tu copia en el servidor no se borra (para eso, «Borrar mi cuenta»).</p>
       <div class="btn-row"><button class="btn sm" id="btn-reset-yes" type="button">Sí, borrar</button><button class="btn ghost sm" id="btn-reset-no" type="button">No</button></div>
     </div>
   </section>
@@ -878,7 +878,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
 const __mods = {};
 // ---- núcleo en Rust ----
 try {
-  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=ec2c8382b445');
+  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=90d1455cfc4b');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   globalThis.__NUCLEO = await WebAssembly.compile(await r.arrayBuffer());
 } catch (e) {
@@ -1083,6 +1083,7 @@ const Ar = __mods["arbol"];
 const { $, esc } = __mods["utiles"];
 
 const CLAVE = 'fitgram-arbol-v1';
+const CLAVE_EN = 'fitgram-arbol-en';
 
 let app = { show: () => {}, abrirJuego: () => {}, probarDominio: () => {} };
 function conectarArbol(a) { app = a; }
@@ -1090,8 +1091,10 @@ function conectarArbol(a) { app = a; }
 function leer() {
   try { return new Set(JSON.parse(localStorage.getItem(CLAVE) || '[]')); } catch { return new Set(); }
 }
-function guardar(d) {
-  try { localStorage.setItem(CLAVE, JSON.stringify([...d])); } catch { /* sin almacenamiento */ }
+/** Cuándo cambió el árbol (ms): al sincronizar gana el lado que lo cambió último. */
+const leerEn = () => Number(localStorage.getItem(CLAVE_EN)) || 0;
+function guardar(d, en = Date.now()) {
+  try { localStorage.setItem(CLAVE, JSON.stringify([...d])); localStorage.setItem(CLAVE_EN, String(en)); } catch { /* sin almacenamiento */ }
 }
 
 const Arbol = {
@@ -1177,7 +1180,7 @@ const Arbol = {
   },
 };
 
-return { Arbol, conectarArbol, leer, guardar };
+return { Arbol, conectarArbol, leer, leerEn, guardar, CLAVE, CLAVE_EN };
 })();
 // ---- calidad.mjs ----
 __mods["calidad"] = (() => {
@@ -4349,6 +4352,7 @@ function crearCliente(base, fetchFn = (...a) => fetch(...a)) {
     salir: (token) => pedir('DELETE', '/api/sesion', token),
     leer: (token) => pedir('GET', '/api/avance', token),
     guardar: (token, version, datos) => pedir('PUT', '/api/avance', token, { version, datos }),
+    borrarCuenta: (token) => pedir('DELETE', '/api/cuenta', token),
   };
 }
 
@@ -7244,7 +7248,7 @@ function loadStore() {
 }
 function saveStore() {
   if (S.stand) return; // modo stand: no se escribe nada en este teléfono
-  try { localStorage.setItem(STORE_KEY, JSON.stringify({ profile: S.profile, results: S.results, history: S.history, settings: S.settings })); } catch { /* storage unavailable */ }
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ profile: S.profile, results: S.results, history: S.history, settings: S.settings, borrados: S.borrados })); } catch { /* storage unavailable */ }
 }
 
 /* ------------------------------------------------------------------ voz y sonido */
@@ -7263,6 +7267,7 @@ const S = {
   results: restored.results,
   settings: Object.assign({}, DEFAULT_SETTINGS, stored.settings || {}),
   valid: loadValid(), // mediciones del modo validación, en su propia llave
+  borrados: stored.borrados || [], // mediciones borradas («prueba|fecha»), para que la sincronización no las traiga de vuelta
   screen: null,
   stand: false, // modo stand: efímero, no toca el almacenamiento
   test: null,
@@ -9549,8 +9554,10 @@ function bind() {
     if (!window.confirm(`¿Borrar ${TESTS[t].short.toLowerCase()} del ${dateLabel(d)}? No se puede deshacer.`)) return;
     S.history = Hist.removeResult(S.history, t, d);
     S.results = Hist.latestMap(S.history, TODAS);
+    S.borrados = [...S.borrados, `${t}|${d}`];
     saveStore();
     renderProfile();
+    pedirSync();
   });
   $('btn-exp-csv').addEventListener('click', () => downloadText(`fitgram-mis-resultados-${stamp()}.csv`, '\ufeff' + Hist.toCSV(S.history, TODAS, describeForCsv), 'text/csv'));
   $('btn-exp-json').addEventListener('click', () => downloadText(`fitgram-mis-resultados-${stamp()}.json`,
@@ -9558,8 +9565,11 @@ function bind() {
   $('btn-reset').addEventListener('click', () => { $('reset-confirm').hidden = false; });
   $('btn-reset-no').addEventListener('click', () => { $('reset-confirm').hidden = true; });
   $('btn-reset-yes').addEventListener('click', () => {
-    try { localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
-    S.profile = { age: null, sex: null }; S.results = {}; S.history = Hist.emptyHistory(ORDER); S.last = null;
+    const c = leerCuenta();
+    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
+    clearTimeout(syncPendiente);
+    try { for (const k of [STORE_KEY, ArP.CLAVE, ArP.CLAVE_EN, CLAVE_CUENTA]) localStorage.removeItem(k); } catch { /* ignore */ }
+    S.profile = { age: null, sex: null }; S.results = {}; S.history = Hist.emptyHistory(ORDER); S.last = null; S.borrados = [];
     // «Borrar todos mis datos» incluye los ajustes (HU-38): vuelven a los de fábrica.
     S.settings = Object.assign({}, DEFAULT_SETTINGS);
     $('reset-confirm').hidden = true;
@@ -9642,7 +9652,7 @@ async function sincronizarCuenta() {
   if (!c.token || !c.servidor) return;
   if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
   renderCuenta('Sincronizando…');
-  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()] };
+  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()], arbolEn: ArP.leerEn(), borrados: S.borrados };
   const r = await Nube.sincronizar(Nube.crearCliente(c.servidor), c.token, local, TODAS);
   if (!r.ok) {
     if (r.status === 401) { delete c.token; guardarCuenta(c); }
@@ -9652,7 +9662,8 @@ async function sincronizarCuenta() {
   S.profile = r.datos.profile;
   S.history = r.datos.history;
   S.results = Hist.latestMap(S.history, TODAS);
-  ArP.guardar(new Set(r.datos.arbol));
+  S.borrados = r.datos.borrados;
+  ArP.guardar(new Set(r.datos.arbol), r.datos.arbolEn);
   saveStore();
   guardarCuenta({ ...c, sincronizado: Date.now() });
   renderCuenta();
@@ -9685,6 +9696,15 @@ function bindCuenta() {
     if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
     guardarCuenta({ servidor: c.servidor });
     renderCuenta('Sesión cerrada. Tus datos siguen en este teléfono.');
+  });
+  $('btn-cuenta-borrar').addEventListener('click', async () => {
+    const c = leerCuenta();
+    if (!c.token || !window.confirm(`¿Borrar la cuenta ${c.apodo} y todo lo guardado en el servidor? No se puede deshacer. Lo de este teléfono se queda.`)) return;
+    clearTimeout(syncPendiente);
+    const r = await Nube.crearCliente(c.servidor).borrarCuenta(c.token);
+    if (!r.ok && r.status !== 401) { renderCuenta(r.data.error || 'No se pudo borrar la cuenta. Intenta de nuevo.', true); return; }
+    guardarCuenta({ servidor: c.servidor });
+    renderCuenta('Cuenta borrada del servidor. Tus datos siguen en este teléfono.');
   });
   renderCuenta();
   // Al abrir la app trae lo que haya en el servidor; al salir de ella, sube lo pendiente.
