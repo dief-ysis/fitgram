@@ -7,6 +7,7 @@ import * as Ar from './arbol.mjs';
 import { $, esc } from './utiles.mjs';
 
 const CLAVE = 'fitgram-arbol-v1';
+const CLAVE_EN = 'fitgram-arbol-en';
 
 let app = { show: () => {}, abrirJuego: () => {}, probarDominio: () => {} };
 function conectarArbol(a) { app = a; }
@@ -14,8 +15,10 @@ function conectarArbol(a) { app = a; }
 function leer() {
   try { return new Set(JSON.parse(localStorage.getItem(CLAVE) || '[]')); } catch { return new Set(); }
 }
-function guardar(d) {
-  try { localStorage.setItem(CLAVE, JSON.stringify([...d])); } catch { /* sin almacenamiento */ }
+/** Cuándo cambió el árbol (ms): al sincronizar gana el lado que lo cambió último. */
+const leerEn = () => Number(localStorage.getItem(CLAVE_EN)) || 0;
+function guardar(d, en = Date.now()) {
+  try { localStorage.setItem(CLAVE, JSON.stringify([...d])); localStorage.setItem(CLAVE_EN, String(en)); } catch { /* sin almacenamiento */ }
 }
 
 const Arbol = {
@@ -101,4 +104,4 @@ const Arbol = {
   },
 };
 
-export { Arbol, conectarArbol, leer, guardar };
+export { Arbol, conectarArbol, leer, leerEn, guardar, CLAVE, CLAVE_EN };
