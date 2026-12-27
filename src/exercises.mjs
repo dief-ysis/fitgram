@@ -23,6 +23,8 @@ const KEY_JOINTS = {   // partes de un lado ('shoulder' -> 'l_shoulder' | 'r_sho
   plank: ['shoulder', 'elbow', 'hip', 'knee', 'ankle'],
   pullup: ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'nose'],
   dip: ['shoulder', 'elbow', 'wrist', 'hip', 'knee'],
+  sideplank: ['shoulder', 'elbow', 'hip', 'knee', 'ankle'],
+  bridge: ['shoulder', 'hip', 'knee', 'ankle'],
 };
 
 /** Los puntos que mira el conteo, en el orden del búfer del núcleo. */

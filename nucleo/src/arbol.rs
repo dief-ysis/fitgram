@@ -95,7 +95,7 @@ pub const NODOS: [Nodo; 45] = [
     prueba(n("sent-asistida", "Sentadilla asistida", "piernas", 1, &[]), "squat", 10.0, "reps"),
     n("puente-gluteo", "Puente de glúteo", "piernas", 1, &[]),
     prueba(juego(n("sentadilla", "Sentadilla", "piernas", 2, &["sent-asistida"]), "sentadilla"), "squat", 20.0, "reps"),
-    n("puente-una-pierna", "Puente a una pierna", "piernas", 2, &["puente-gluteo"]),
+    prueba(n("puente-una-pierna", "Puente a una pierna", "piernas", 2, &["puente-gluteo"]), "bridge", 45.0, "s"),
     n("sent-salto", "Sentadilla con salto", "piernas", 3, &["sentadilla"]),
     n("zancada", "Zancada", "piernas", 3, &["sentadilla"]),
     combo(n("burpee", "Burpee", "piernas", 4, &["sent-salto", "flexion"])),
@@ -107,7 +107,7 @@ pub const NODOS: [Nodo; 45] = [
     // Core
     prueba(n("plancha", "Plancha", "core", 1, &[]), "plank", 30.0, "s"),
     n("hollow", "Hollow hold", "core", 2, &["plancha"]),
-    n("plancha-lateral", "Plancha lateral", "core", 2, &["plancha"]),
+    prueba(n("plancha-lateral", "Plancha lateral", "core", 2, &["plancha"]), "sideplank", 45.0, "s"),
     n("elev-piernas", "Elevación de piernas", "core", 3, &["hollow"]),
     n("rodillas-pecho", "Rodillas al pecho colgado", "core", 3, &["plancha-lateral"]),
     n("l-sit", "L-sit", "core", 4, &["elev-piernas"]),

@@ -64,14 +64,49 @@ const TESTS = {
       'Revisa que se vea todo tu cuerpo, de las manos a los pies, también abajo en cada fondo.',
     ],
   },
+  // Pruebas del árbol de habilidades (27-dic-2026): no son parte de la evaluación, sirven para demostrar que se domina un ejercicio.
+  sideplank: {
+    n: '—', name: 'Plancha lateral', short: 'Plancha lateral', measures: 'Resistencia del core lateral',
+    unit: 's', unitLong: 'sostenidos', landscape: true, fuente: 'McGill et al. (1999)',
+    measure: 'Cómo lo mide FitGram: el reloj corre mientras hombro, cadera y tobillo forman una línea recta (unos 160° o más). Si la cadera cae, te avisa una vez; si no la subes, la prueba termina, como en el protocolo de McGill.',
+    protocolo: [
+      'De lado, con las piernas estiradas y un pie sobre el otro (o uno delante del otro).',
+      'El codo de abajo va directo bajo el hombro; el otro brazo descansa sobre el cuerpo.',
+      'Caderas arriba y el cuerpo en línea: cabeza, tronco, caderas y piernas.',
+      'Termina cuando la cadera cae o se mueve adelante o atrás para equilibrarse. Se hace de los dos lados.',
+    ],
+    setup: [
+      'Apoya el teléfono en el suelo, en horizontal, contra una botella o una mochila.',
+      'Ponte de frente a la cámara (el pecho mirando al teléfono), a unos 2,5 a 3 metros.',
+      'Revisa que se vea todo tu cuerpo, del codo a los pies.',
+    ],
+  },
+  bridge: {
+    n: '—', name: 'Puente a una pierna', short: 'Puente', measures: 'Resistencia de glúteos e isquiotibiales',
+    unit: 's', unitLong: 'sostenidos', landscape: true, fuente: 'Worst y Henderson (2026)',
+    measure: 'Cómo lo mide FitGram: el reloj corre mientras sostienes la cadera arriba con una pierna levantada. Si la cadera baja más de 10° desde donde partiste, o apoyas el pie, la prueba termina, como en el protocolo del estudio.',
+    protocolo: [
+      'De espaldas en el suelo, con las rodillas dobladas y los pies apoyados.',
+      'Sube la cadera hasta que hombros, cadera y rodillas queden en línea; luego levanta un pie y estira esa pierna.',
+      'El pie de apoyo va bajo la rodilla y la pelvis se mantiene nivelada.',
+      'Termina cuando la cadera se desvía más de 10° de la posición inicial o no puedes seguir. Se hace con las dos piernas, con 2 minutos de descanso.',
+    ],
+    setup: [
+      'Apoya el teléfono en el suelo, en horizontal, contra una botella o una mochila.',
+      'Ponte de lado a la cámara, a unos 2,5 a 3 metros.',
+      'Revisa que se vean tus hombros, tu cadera y los dos pies.',
+    ],
+  },
 };
 
 const END_TEXT = {
   manual: 'terminaste la prueba',
   technique: { pushup: 'dos repeticiones seguidas no válidas', squat: 'dos repeticiones seguidas no válidas', plank: 'dos avisos seguidos sin corregir la postura',
+    sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió',
     pullup: 'dos repeticiones seguidas no válidas', dip: 'dos repeticiones seguidas no válidas' },
   pause: 'pausa de más de 4 s; el protocolo no permite descansar',
   position_lost: { pushup: 'se perdió la posición', squat: 'se perdió la posición', plank: 'se perdió la posición',
+    sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie',
     pullup: 'soltaste la barra o apoyaste los pies', dip: 'dejaste las paralelas o apoyaste los pies' },
   not_visible: 'la cámara dejó de verte',
   video_end: 'terminó el video',
