@@ -116,6 +116,11 @@ function normalizeRun(run) {
     // si esta corrida ya se adjuntó a otro participante.
     fecha: run.fecha ? String(run.fecha) : null,
     reasons,
+    // Cada intento juzgado, en orden: la columna «app» de la planilla por repetición (protocolo, sección 5).
+    reps: Array.isArray(run.reps)
+      ? run.reps.filter((e) => e && typeof e === 'object').slice(0, 200)
+        .map((e) => ({ valid: !!e.valid, reason: e.reason ? String(e.reason) : null }))
+      : null,
   };
 }
 
@@ -164,6 +169,8 @@ function runFromResult(result) {
     // mediciones no son comparables entre sí y hay que saberlo.
     reglas: result.reglas ? String(result.reglas) : null,
     reasons,
+    reps: log.filter((e) => e && typeof e === 'object').slice(0, 200)
+      .map((e) => ({ valid: !!e.valid, reason: e.reason ? String(e.reason) : null })),
   };
 }
 
@@ -620,6 +627,29 @@ function toCSV(records, order, units = {}) {
   return [head.join(';')].concat(body).join('\n') + '\n';
 }
 
+/**
+ * Planilla por repetición (protocolo de validación, sección 5): una fila por intento que juzgó la app, con
+ * la columna «app» llena y las de los evaluadores vacías, para marcarlas revisando el video de la segunda
+ * cámara. Si un evaluador ve un intento que la app no registró, agrega una fila con «app» vacía.
+ * Solo las pruebas de repeticiones: la plancha no tiene intentos.
+ */
+function toRepCSV(records, units = {}) {
+  const head = ['participante', 'prueba', 'intento', 'evaluador1', 'evaluador2', 'app', 'motivo_app', 'fecha_corrida'];
+  const rows = (records || []).filter((r) => units[r.test] !== 's').slice()
+    .sort((a, b) => String(a.participant).localeCompare(String(b.participant)) || String(a.test).localeCompare(String(b.test)));
+  const body = [];
+  for (const r of rows) {
+    const reps = r.run?.reps;
+    if (!Array.isArray(reps) || !reps.length) {
+      body.push([r.participant, r.test, '', '', '', '', 'sin corrida: no se adjuntó el registro de la app', ''].map(csvCell).join(';'));
+      continue;
+    }
+    reps.forEach((e, i) => body.push([r.participant, r.test, i + 1, '', '', e.valid ? 'válida' : 'no válida',
+      e.valid ? '' : (e.reason || ''), r.run.fecha || ''].map(csvCell).join(';')));
+  }
+  return [head.join(';')].concat(body).join('\n') + '\n';
+}
+
 /* ------------------------------------------------------------------------
    Tomar los datos en terreno, con una persona esperando al frente, es otra
    cosa que probarlo con el mouse. Esto es para que la interfaz no sea la que
@@ -699,7 +729,7 @@ function unexportedCount(records, exportedAt) {
   }).length;
 }
 
-export { newRecord, addRecord, removeRecord, replaceRecord, loadRecords, mergeRecords, icc21, icc21CI, qf, blandAltman,
+export { toRepCSV, newRecord, addRecord, removeRecord, replaceRecord, loadRecords, mergeRecords, icc21, icc21CI, qf, blandAltman,
   summary, statsFor, toCSV, numCL, toNum, mean, sd, SIN_VER_MIN,
   findDuplicate, testsDoneBy, nextPendingTest, participantCodes, unexportedCount, reglasUsadas, runYaUsada,
   runFromResult, classifyRecord, breakdown, topReasons, mainReason, BREAKDOWN_KEYS };

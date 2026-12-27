@@ -481,6 +481,7 @@ function bindValid() {
   $('v-save').addEventListener('click', saveValidRecord);
   $('v-back').addEventListener('click', () => show(S.profile.age && S.profile.sex ? 'hub' : 'onb'));
   $('v-csv').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.csv`, '\ufeff' + Val.toCSV(S.valid, ORDER, unitsByTest()), 'text/csv'));
+  $('v-reps').addEventListener('click', () => exportValid(`fitgram-por-repeticion-${stamp()}.csv`, '\ufeff' + Val.toRepCSV(S.valid, unitsByTest()), 'text/csv'));
   // Formato nuevo con el árbol; cargarRespaldo sigue leyendo los archivos antiguos (solo la lista).
   $('v-json').addEventListener('click', () => exportValid(`fitgram-validacion-${stamp()}.json`,
     JSON.stringify({ mediciones: S.valid, arbol: [...ArP.leer()] }, null, 2), 'application/json'));
