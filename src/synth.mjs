@@ -367,7 +367,7 @@ function blendPose(A, B, w) {
 /** Pose de una prueba con barra en t: pose de la repetición y luego (opts.releaseAt) la persona suelta / se baja y queda de pie. */
 function barPose(plan, t, v, r) {
   const kipF = r.seg && r.seg.kind === 'kip' ? r.f : null;
-  const P = plan.test === 'pullup' ? pullupPose(v, kipF) : dipPose(v, kipF), rel = plan.release;
+  const P = plan.test !== 'dip' ? pullupPose(v, kipF) : dipPose(v, kipF), rel = plan.release;
   return !rel || t < rel.t0 ? P : blendPose(P, standPose(P.hi.x), smooth((t - rel.t0) / rel.dur));
 }
 
@@ -474,20 +474,22 @@ function poseAt(plan, t) {
   }
   const r = repState(plan, t);
   const v = r.seg ? lerp(r.f < 0.5 ? r.top : r.seg.topEnd, r.seg.bottom, r.s) : r.top;     // ángulo del codo (flexión) o de la rodilla (sentadilla)
-  if (plan.test === 'pullup' || plan.test === 'dip') return barPose(plan, t, v, r);         // subida (dominada) o codo (fondo)
+  if (['pullup', 'dip', 'hang'].includes(plan.test)) return barPose(plan, t, v, r);         // subida (dominada) o codo (fondo)
   const dev = r.seg ? r.seg.dev * smooth(Math.min(1, 2 * Math.sin(Math.PI * r.f))) : 0;
   return plan.test === 'pushup' ? pushupPose(plan.variant, v, dev) : squatPose(v);
 }
 
 function resolve(test, opts = {}) {
-  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
+  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
   return { ...opts, fps: opts.fps ?? C.fps, noise: opts.noise ?? C.noise, seed: opts.seed ?? C.seed, aspect: opts.aspect ?? C.aspect,
     facing: opts.facing ?? 'right', variant: opts.variant ?? (opts.sex === 'F' ? 'knees' : 'toes'),
     cameraRoll: opts.cameraRoll ?? 0, cameraPitch: opts.cameraPitch ?? 0 };
 }
 
 function makePlan(test, o) {
-  const plan = SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
+  // Colgarse: una dominada sin repeticiones (colgado quieto `seconds`); releaseAt = suelta la barra.
+  const plan = test === 'hang' ? repPlan('pullup', { ...o, reps: 0, lead: o.releaseAt ?? o.seconds ?? 30 }, mulberry32(o.seed | 0))
+    : SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
   plan.test = test; plan.variant = o.variant;
   const B = camBasis(o.cameraRoll, o.cameraPitch);
   Object.assign(plan.meta, { test, fps: o.fps, duration: plan.total,
@@ -498,7 +500,7 @@ function makePlan(test, o) {
 function makeFrame(plan, o, idx, tMs) {
   const t = idx / o.fps, rnd = mulberry32((Math.imul(o.seed, 7919) + Math.imul(idx, 104729)) | 0);
   const hidden = (o.hide || []).some((h) => t >= h.t && t < h.t + h.dur);
-  const cam = plan.test === 'pushup' && plan.variant === 'knees' ? C.pushup.camKnees : C[plan.test].cam;
+  const cam = plan.test === 'pushup' && plan.variant === 'knees' ? C.pushup.camKnees : C[plan.test === 'hang' ? 'pullup' : plan.test].cam;
   return buildFrame(poseAt(plan, t), cam, tMs, o, rnd, hidden);
 }
 

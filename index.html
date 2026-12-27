@@ -877,7 +877,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
 const __mods = {};
 // ---- núcleo en Rust ----
 try {
-  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=1eaab5e36f64');
+  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=ceca62e5559e');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   globalThis.__NUCLEO = await WebAssembly.compile(await r.arrayBuffer());
 } catch (e) {
@@ -1673,6 +1673,7 @@ const KEY_JOINTS = {   // partes de un lado ('shoulder' -> 'l_shoulder' | 'r_sho
   dip: ['shoulder', 'elbow', 'wrist', 'hip', 'knee'],
   sideplank: ['shoulder', 'elbow', 'hip', 'knee', 'ankle'],
   bridge: ['shoulder', 'hip', 'knee', 'ankle'],
+  hang: ['shoulder', 'elbow', 'wrist', 'hip'],
 };
 
 /** Los puntos que mira el conteo, en el orden del búfer del núcleo. */
@@ -4672,16 +4673,32 @@ const TESTS = {
       'Revisa que se vean tus hombros, tu cadera y los dos pies.',
     ],
   },
+  hang: {
+    n: '—', name: 'Colgarse en barra', short: 'Colgarse', measures: 'Agarre y hombros', equipment: 'Barra fija',
+    unit: 's', unitLong: 'colgado', fuente: 'criterio provisorio de FitGram',
+    measure: 'Cómo lo mide FitGram: el reloj corre mientras estás colgado con los brazos estirados. Si doblas los codos, te avisa; si sueltas la barra, la prueba termina.',
+    protocolo: [
+      'Agarre prono (palmas hacia adelante), un poco más ancho que los hombros.',
+      'Brazos completamente estirados y los pies sin tocar el suelo.',
+      'Quieto: sin balancearte ni tirar hacia arriba.',
+      'No hay un protocolo ni un baremo publicado para colgarse: la meta es de progresión, no una categoría.',
+    ],
+    setup: [
+      'Deja el teléfono en vertical, apoyado a la altura de la cintura.',
+      'Ponte de lado a la cámara, a unos 2,5 a 3 metros de la barra.',
+      'Revisa que se vean la barra, tus manos y tus pies.',
+    ],
+  },
 };
 
 const END_TEXT = {
   manual: 'terminaste la prueba',
   technique: { pushup: 'dos repeticiones seguidas no válidas', squat: 'dos repeticiones seguidas no válidas', plank: 'dos avisos seguidos sin corregir la postura',
-    sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió',
+    sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió', hang: 'doblaste los codos y no los estiraste',
     pullup: 'dos repeticiones seguidas no válidas', dip: 'dos repeticiones seguidas no válidas' },
   pause: 'pausa de más de 4 s; el protocolo no permite descansar',
   position_lost: { pushup: 'se perdió la posición', squat: 'se perdió la posición', plank: 'se perdió la posición',
-    sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie',
+    sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie', hang: 'soltaste la barra o te subiste',
     pullup: 'soltaste la barra o apoyaste los pies', dip: 'dejaste las paralelas o apoyaste los pies' },
   not_visible: 'la cámara dejó de verte',
   video_end: 'terminó el video',
@@ -5267,7 +5284,7 @@ function blendPose(A, B, w) {
 /** Pose de una prueba con barra en t: pose de la repetición y luego (opts.releaseAt) la persona suelta / se baja y queda de pie. */
 function barPose(plan, t, v, r) {
   const kipF = r.seg && r.seg.kind === 'kip' ? r.f : null;
-  const P = plan.test === 'pullup' ? pullupPose(v, kipF) : dipPose(v, kipF), rel = plan.release;
+  const P = plan.test !== 'dip' ? pullupPose(v, kipF) : dipPose(v, kipF), rel = plan.release;
   return !rel || t < rel.t0 ? P : blendPose(P, standPose(P.hi.x), smooth((t - rel.t0) / rel.dur));
 }
 
@@ -5374,20 +5391,22 @@ function poseAt(plan, t) {
   }
   const r = repState(plan, t);
   const v = r.seg ? lerp(r.f < 0.5 ? r.top : r.seg.topEnd, r.seg.bottom, r.s) : r.top;     // ángulo del codo (flexión) o de la rodilla (sentadilla)
-  if (plan.test === 'pullup' || plan.test === 'dip') return barPose(plan, t, v, r);         // subida (dominada) o codo (fondo)
+  if (['pullup', 'dip', 'hang'].includes(plan.test)) return barPose(plan, t, v, r);         // subida (dominada) o codo (fondo)
   const dev = r.seg ? r.seg.dev * smooth(Math.min(1, 2 * Math.sin(Math.PI * r.f))) : 0;
   return plan.test === 'pushup' ? pushupPose(plan.variant, v, dev) : squatPose(v);
 }
 
 function resolve(test, opts = {}) {
-  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
+  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
   return { ...opts, fps: opts.fps ?? C.fps, noise: opts.noise ?? C.noise, seed: opts.seed ?? C.seed, aspect: opts.aspect ?? C.aspect,
     facing: opts.facing ?? 'right', variant: opts.variant ?? (opts.sex === 'F' ? 'knees' : 'toes'),
     cameraRoll: opts.cameraRoll ?? 0, cameraPitch: opts.cameraPitch ?? 0 };
 }
 
 function makePlan(test, o) {
-  const plan = SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
+  // Colgarse: una dominada sin repeticiones (colgado quieto `seconds`); releaseAt = suelta la barra.
+  const plan = test === 'hang' ? repPlan('pullup', { ...o, reps: 0, lead: o.releaseAt ?? o.seconds ?? 30 }, mulberry32(o.seed | 0))
+    : SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
   plan.test = test; plan.variant = o.variant;
   const B = camBasis(o.cameraRoll, o.cameraPitch);
   Object.assign(plan.meta, { test, fps: o.fps, duration: plan.total,
@@ -5398,7 +5417,7 @@ function makePlan(test, o) {
 function makeFrame(plan, o, idx, tMs) {
   const t = idx / o.fps, rnd = mulberry32((Math.imul(o.seed, 7919) + Math.imul(idx, 104729)) | 0);
   const hidden = (o.hide || []).some((h) => t >= h.t && t < h.t + h.dur);
-  const cam = plan.test === 'pushup' && plan.variant === 'knees' ? C.pushup.camKnees : C[plan.test].cam;
+  const cam = plan.test === 'pushup' && plan.variant === 'knees' ? C.pushup.camKnees : C[plan.test === 'hang' ? 'pullup' : plan.test].cam;
   return buildFrame(poseAt(plan, t), cam, tMs, o, rnd, hidden);
 }
 
@@ -7257,7 +7276,7 @@ function renderHoy() {
 function placementSVG(test) {
   // Flexiones y plancha: vista desde arriba. De costado, el teléfono quedaba
   // alineado con los pies y parecía que la cámara miraba a la persona desde atrás.
-  if (test === 'pullup' || test === 'dip') return placementBarraSVG(test);
+  if (['pullup', 'dip', 'hang'].includes(test)) return placementBarraSVG(test);
   if (test !== 'squat') return placementTopSVG(test);
   // Sentadillas: vista de costado, teléfono en el suelo a la izquierda.
   const person = `<circle cx="262" cy="26" r="8"/><path d="M262 34 L262 68 M262 42 L284 42 M262 68 L264 86 L262 104 L274 104 M262 68 L258 86 L256 104 L268 104"/>`; // de pie, de perfil, brazos al frente
@@ -7279,7 +7298,7 @@ function placementSVG(test) {
  * Dominadas: colgado de la barra fija. Fondos: en el apoyo de las paralelas.
  */
 function placementBarraSVG(test) {
-  const persona = test === 'pullup'
+  const persona = test !== 'dip'
     // barra fija con sus postes y la persona colgada, brazos estirados arriba
     ? `<path d="M226 8 L300 8 M232 8 L232 104 M294 8 L294 104" stroke-width="1.4"/>
        <circle cx="263" cy="30" r="7"/><path d="M257 8 L259 26 M269 8 L267 26 M263 37 L263 70 M263 70 L265 88 L263 100"/>`
@@ -8271,7 +8290,7 @@ const Runner = {
     const plank = sostenida(this.test);
     const el = ((this.frame?.t ?? this.startT) - this.startT) / 1000;
     if (plank) {
-      $('hud-tl').textContent = deg(this.test === 'bridge' ? st.metrics?.hip : st.metrics?.line);
+      $('hud-tl').textContent = deg(this.test === 'bridge' ? st.metrics?.hip : this.test === 'hang' ? st.metrics?.elbow : st.metrics?.line);
       $('hud-tr').textContent = mmss(st.value || 0);
       $('hud-tr-sub').textContent = `avisos: ${st.log?.length || 0}` + (st.phase === 'waiting' ? ' · esperando posición' : '');
     } else {
@@ -8472,6 +8491,7 @@ function buildDemo(test, sex) {
       : test === 'pullup' ? { reps: 8, kinds: { 3: 'kip' }, release: true, seed: 3, fps: 30, noise: 0.003 }
       : test === 'dip' ? { reps: 11, kinds: { 4: 'no_lockout', 9: 'shallow', 10: 'shallow' }, seed: 9, fps: 30, noise: 0.003 }
       // Puente: una bajada leve que se corrige (una más honda pasaría el corte de 10° y terminaría la prueba).
+      : test === 'hang' ? { seconds: 40, releaseAt: 38, seed: 3, fps: 30, noise: 0.003 }
       : test === 'bridge' ? { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.04, recover: true }], collapseAt: 46, seed: 5, fps: 30, noise: 0.002 }
       : { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.12, recover: true }], collapseAt: 46, sex, seed: 5, fps: 30, noise: 0.002 };
   const s = synthSession(test, opts);

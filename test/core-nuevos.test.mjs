@@ -71,3 +71,22 @@ test('puente: con las dos piernas abajo no parte', () => {
   for (const f of s.frames.slice(0, 20)) r = a.check(toJoints(f));
   assert.equal(r.ok, false);
 });
+
+test('colgarse: colgado quieto cuenta todo el tiempo', () => {
+  const st = correr('hang', { seconds: 30 });
+  assert.ok(st.value >= 28 && st.value <= 31, st.value);
+});
+
+test('colgarse: al soltar la barra termina ahí', () => {
+  const st = correr('hang', { seconds: 40, releaseAt: 20 });
+  assert.equal(st.endReason, 'position_lost');
+  assert.ok(st.value >= 18.5 && st.value <= 21.5, st.value);
+});
+
+test('colgarse: de pie no parte', () => {
+  const s = synthSession('squat', { reps: 1, seed: 1 });
+  const a = createAnalyzer('hang');
+  let r;
+  for (const f of s.frames.slice(0, 20)) r = a.check(toJoints(f));
+  assert.equal(r.ok, false);
+});

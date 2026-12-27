@@ -67,7 +67,7 @@ const fn prueba(x: Nodo, test: &'static str, meta: f64, unidad: &'static str) ->
 
 pub const NODOS: [Nodo; 45] = [
     // Tracción
-    n("colgarse", "Colgarse en barra", "traccion", 1, &[]),
+    prueba(n("colgarse", "Colgarse en barra", "traccion", 1, &[]), "hang", 30.0, "s"),
     n("dom-australiana", "Dominada australiana", "traccion", 2, &["colgarse"]),
     n("retraccion-escapular", "Retracción escapular", "traccion", 2, &["colgarse"]),
     n("dom-negativa", "Dominada negativa", "traccion", 3, &["dom-australiana", "retraccion-escapular"]),

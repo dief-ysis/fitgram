@@ -118,6 +118,20 @@ static CONFIG: &[(&str, &[(&str, f64)])] = &[
         ("lostArmTilt", 999.0), ("lostArmSec", 1.0), // no aplica: los brazos descansan en el suelo
         ("startTimeoutSec", 30.0),
     ]),
+    // Colgarse en barra (dead hang), visto de lado. No hay protocolo ni baremo publicado revisado por pares: ⚖️ todas
+    // las reglas son de ingeniería y provisorias (las revisa José). Largos en troncos, como en dominadas.
+    ("hang", &[
+        ("hangMin", 0.5),            // como en dominadas: manos >= 0,5 troncos sobre los hombros = colgado
+        ("startElbow", 150.0),       // como en dominadas: brazos estirados para partir
+        ("lineOk", 140.0),           // ingeniería: codo bajo 140° = está tirando, no colgando -> aviso
+        ("lineHys", 5.0),
+        ("holdSec", 1.0), ("cueAfterSec", 1.0), ("cueWindowSec", 5.0), ("restoreSec", 0.5),
+        ("maxFailedCues", 2.0),      // como en la plancha
+        ("lostLine", 90.0), ("lostLineSec", 1.0), // ingeniería: codo a 90° o menos = se subió (ya es otro ejercicio)
+        ("offHand", 0.25), ("offHandSec", 0.5),   // ingeniería: las manos bajan a la altura de los hombros = soltó
+        ("lostTorso", 999.0), ("lostTorsoSec", 1.0), ("lostArmTilt", 999.0), ("lostArmSec", 1.0), // no aplican
+        ("startTimeoutSec", 30.0),
+    ]),
     // Pruebas con barra. Las unidades de largo son troncos (hombro-cadera).
     ("pullup", &[
         ("topElbow", 150.0),         // protocolo (Thomas 2020 / USMC): brazos extendidos colgado (la v1 usaba 155)
@@ -169,6 +183,7 @@ pub static MENSAJES: &[(&str, &str)] = &[
     ("extendUp", "Extiende los brazos arriba"), ("noKick", "Sin impulso de piernas"),
     ("faceCamera", "Ponte de frente a la cámara"), ("sidePlankPos", "Apóyate de lado en el antebrazo, piernas estiradas"),
     ("bridgePos", "Acuéstate de espaldas con los hombros en el suelo"), ("liftLeg", "Levanta una pierna estirada"),
+    ("hangPos", "Cuélgate de la barra con los brazos estirados"), ("hangStraight", "Estira los brazos, solo cuélgate"),
 ];
 static FIN: &[(&str, &str)] = &[
     ("manual", "Prueba terminada"), ("technique", "Fin: técnica no válida"), ("pause", "Fin: pausa muy larga"),
@@ -337,6 +352,7 @@ enum Prueba {
     Dip,
     SidePlank,
     Bridge,
+    Hang,
 }
 
 impl Prueba {
@@ -349,14 +365,15 @@ impl Prueba {
             Prueba::Dip => "dip",
             Prueba::SidePlank => "sideplank",
             Prueba::Bridge => "bridge",
+            Prueba::Hang => "hang",
         }
     }
     fn barra(self) -> bool {
-        matches!(self, Prueba::Pullup | Prueba::Dip)
+        matches!(self, Prueba::Pullup | Prueba::Dip | Prueba::Hang)
     }
     /// Pruebas de tiempo sostenido (máquina Plancha).
     fn sostenida(self) -> bool {
-        matches!(self, Prueba::Plank | Prueba::SidePlank | Prueba::Bridge)
+        matches!(self, Prueba::Plank | Prueba::SidePlank | Prueba::Bridge | Prueba::Hang)
     }
     /// Cuántas señales se suavizan.
     fn nsig(self) -> usize {
@@ -400,6 +417,7 @@ fn claves(prueba: Prueba, rodillas: bool) -> &'static [usize] {
         Prueba::Dip => &[SHOULDER, ELBOWJ, WRIST, HIPJ, KNEEJ],
         Prueba::SidePlank => &[SHOULDER, ELBOWJ, HIPJ, KNEEJ, ANKLE],
         Prueba::Bridge => &[SHOULDER, HIPJ, KNEEJ, ANKLE],
+        Prueba::Hang => &[SHOULDER, ELBOWJ, WRIST, HIPJ],
     }
 }
 
@@ -592,6 +610,13 @@ fn problema(prueba: Prueba, sm: &Sig, rodillas: bool, vaiven: f64) -> Option<&'s
             if !fin(sm[LIFT]) || sm[LIFT] < k("liftMin") { return Some("liftLeg"); }
             (sm[HIP] < k("startHip")).then_some("raiseHip")
         }
+        Prueba::Hang => {
+            if !necesita(sm, &[ELBOW, HANDSH]) { return Some("notVisible"); }
+            if de_frente(sm) { return Some("sideOn"); }
+            if sm[HANDSH] < c("hang", "hangMin") { return Some("hangPos"); }
+            if sm[ELBOW] < c("hang", "startElbow") { return Some("hangStraight"); }
+            (fin(vaiven) && vaiven > c("pullup", "stillSwing")).then_some("noSwing")
+        }
         Prueba::Pullup => {
             if !necesita(sm, &[ELBOW, HANDSH]) { return Some("notVisible"); }
             if de_frente(sm) { return Some("sideOn"); }
@@ -763,7 +788,7 @@ impl Repeticiones {
                 None => false,
             },
             Prueba::Dip => (fin(sm[ELBOW]) && sm[ELBOW] <= self.k("bottomElbow")) || (fin(sm[SHEL]) && sm[SHEL] >= -self.k("shoulderElbowTol")),
-            Prueba::Plank | Prueba::SidePlank | Prueba::Bridge => false,
+            Prueba::Plank | Prueba::SidePlank | Prueba::Bridge | Prueba::Hang => false,
         }
     }
     fn rangos(&self) -> &'static [usize] {
@@ -1054,7 +1079,11 @@ impl Plancha {
     }
     /// La señal de la línea del cuerpo: hombro-cadera-tobillo, o hombro-cadera-rodilla en el puente.
     fn linea(&self, sm: &Sig) -> f64 {
-        if self.prueba == Prueba::Bridge { sm[HIP] } else { sm[LINE] }
+        match self.prueba {
+            Prueba::Bridge => sm[HIP],
+            Prueba::Hang => sm[ELBOW],
+            _ => sm[LINE],
+        }
     }
     /// (corte del aviso, corte de pérdida).
     fn cortes(&self) -> (f64, f64) {
@@ -1065,7 +1094,11 @@ impl Plancha {
         }
     }
     fn msg(&self, sm: &Sig) -> &'static str {
-        if self.prueba == Prueba::Bridge { "raiseHip" } else { msg_cadera(sm) }
+        match self.prueba {
+            Prueba::Bridge => "raiseHip",
+            Prueba::Hang => "hangStraight",
+            _ => msg_cadera(sm),
+        }
     }
     /// Resuelve el aviso de corrección pendiente.
     fn resolver(&mut self, s: &mut Nucleo, ok: bool, t: f64) {
@@ -1131,13 +1164,17 @@ impl Plancha {
         self.lost_torso_t = desde(self.lost_torso.is_some(), self.lost_torso_t, t);
         self.lost_arm = desde(fin(sm[TILT]) && sm[TILT] > self.k("lostArmTilt"), self.lost_arm, eff);
         self.lost_arm_t = desde(self.lost_arm.is_some(), self.lost_arm_t, t);
-        if self.prueba == Prueba::Bridge {
-            self.lift_lost = desde(!fin(sm[LIFT]) || sm[LIFT] < self.k("liftLost"), self.lift_lost, eff);
-            self.lift_lost_t = desde(self.lift_lost.is_some(), self.lift_lost_t, t);
-        }
+        // Pérdida propia de cada prueba: en el puente baja el pie; colgado, suelta la barra.
+        let (suelta, seg) = match self.prueba {
+            Prueba::Bridge => (!fin(sm[LIFT]) || sm[LIFT] < self.k("liftLost"), self.k("liftLostSec")),
+            Prueba::Hang => (!fin(sm[HANDSH]) || sm[HANDSH] < self.k("offHand"), self.k("offHandSec")),
+            _ => (false, 1.0),
+        };
+        self.lift_lost = desde(suelta, self.lift_lost, eff);
+        self.lift_lost_t = desde(self.lift_lost.is_some(), self.lift_lost_t, t);
         let paso = |m: Option<f64>, seg: f64| m.is_some_and(|m| eff - m >= seg);
         if paso(self.lost_line, self.k("lostLineSec")) || paso(self.lost_torso, self.k("lostTorsoSec")) || paso(self.lost_arm, self.k("lostArmSec"))
-            || paso(self.lift_lost, self.k("liftLostSec")) {
+            || paso(self.lift_lost, seg) {
             // La plancha terminó cuando la posición empezó a perderse, no cuando se confirmó.
             let perdida = [self.lost_line_t, self.lost_torso_t, self.lost_arm_t, self.lift_lost_t].into_iter().flatten().fold(f64::INFINITY, jmin);
             s.value = r1(jmax(0.0, (perdida - self.hold_start_t) / 1000.0));
@@ -1215,6 +1252,7 @@ impl Analizador {
             "dip" => Prueba::Dip,
             "sideplank" => Prueba::SidePlank,
             "bridge" => Prueba::Bridge,
+            "hang" => Prueba::Hang,
             _ => return Err(format!("createAnalyzer: unknown test \"{}\"", crate::js::texto(op.get("test").unwrap_or(&Value::Null)))),
         };
         let variante = match op.get("variant") {
@@ -1232,7 +1270,7 @@ impl Analizador {
 
     /// Recorrido de la cadera respecto de las manos en el último stillSec (inicio de dominadas).
     fn vaiven(&mut self, ts: f64, sm: &Sig) -> f64 {
-        if self.prueba != Prueba::Pullup {
+        if !matches!(self.prueba, Prueba::Pullup | Prueba::Hang) {
             return f64::NAN;
         }
         if fin(sm[HIPBAR]) {

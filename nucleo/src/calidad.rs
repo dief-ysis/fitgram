@@ -71,7 +71,7 @@ pub fn sin_ver_texto(test: &str, seg: f64, termino: &Value) -> Option<String> {
     let cab = format!("Durante {s} s no te vi: alguien pasó por delante, se cortó la imagen o la cámara se quedó pegada.");
     Some(if termino.as_str() == Some("not_visible") {
         format!("{cab} La prueba se cortó ahí, así que el número es lo que alcancé a ver y no lo que hiciste. Conviene repetirla.")
-    } else if matches!(test, "plank" | "sideplank" | "bridge") {
+    } else if matches!(test, "plank" | "sideplank" | "bridge" | "hang") {
         format!("{cab} El reloj siguió corriendo, así que esos segundos se contaron sin poder comprobar la posición.")
     } else {
         format!("{cab} Las repeticiones de ese rato no se contaron, así que el número puede quedarse corto.")
