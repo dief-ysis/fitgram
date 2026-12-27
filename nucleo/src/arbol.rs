@@ -71,7 +71,7 @@ pub const NODOS: [Nodo; 45] = [
     n("dom-australiana", "Dominada australiana", "traccion", 2, &["colgarse"]),
     n("retraccion-escapular", "Retracción escapular", "traccion", 2, &["colgarse"]),
     n("dom-negativa", "Dominada negativa", "traccion", 3, &["dom-australiana", "retraccion-escapular"]),
-    n("dominada", "Dominada", "traccion", 4, &["dom-negativa"]),
+    prueba(n("dominada", "Dominada", "traccion", 4, &["dom-negativa"]), "pullup", 5.0, "reps"),
     n("dom-arquero", "Dominada arquero", "traccion", 5, &["dominada"]),
     n("dom-explosiva", "Dominada explosiva", "traccion", 5, &["dominada"]),
     fin(n("dom-una-mano", "Dominada a una mano", "traccion", 6, &["dom-arquero"])),

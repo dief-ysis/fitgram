@@ -73,3 +73,15 @@ test('respaldo: basura no rompe', () => {
 test('respaldo: juntar el árbol no quita lo que ya estaba', () => {
   assert.deepEqual([...juntarArbol(new Set(['plancha', 'hollow']), ['plancha', 'sentadilla'])].sort(), ['hollow', 'plancha', 'sentadilla']);
 });
+
+test('cada ejercicio que se demuestra con la cámara apunta a una prueba que existe, con su unidad', async () => {
+  const { TESTS } = await import('../src/pruebas.mjs');
+  const conPrueba = Object.values(NODOS).filter((n) => n.prueba);
+  assert.ok(conPrueba.length >= 12);
+  for (const n of conPrueba) {
+    const t = TESTS[n.prueba.test];
+    assert.ok(t, `${n.id}: no existe la prueba ${n.prueba.test}`);
+    assert.equal(n.prueba.unidad === 's', t.unit === 's', `${n.id}: la unidad no calza`);
+    assert.ok(n.prueba.meta > 0);
+  }
+});
