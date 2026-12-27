@@ -21,7 +21,7 @@ const PUEDE = {
   ui: ['dominio', 'aplicacion', 'infra', 'ui'],
 };
 // Sueltos que ya son lógica pura (sin DOM, almacenamiento ni red): se pueden importar desde adentro.
-const PUROS = ['nucleo', 'history', 'arbol', 'pruebas', 'norms', 'validation', 'utiles'];
+const PUROS = ['nucleo', 'history', 'arbol', 'pruebas', 'norms', 'validation', 'utiles', 'skeleton'];
 const PROHIBIDO = { dominio: /\b(document|window|localStorage|fetch)\b/, aplicacion: /\b(document|window|localStorage|fetch)\s*[.(]/ };
 
 const capaDe = (m) => (CAPAS.includes(m.split('/')[0]) ? m.split('/')[0] : null);
