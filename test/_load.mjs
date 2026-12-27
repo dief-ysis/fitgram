@@ -17,8 +17,9 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export function loadFunction(file, name) {
   const src = readFileSync(join(ROOT, file), 'utf8');
   const open = `function ${name}(`;
-  const i = src.indexOf(open);
+  let i = src.indexOf(open);
   assert.notEqual(i, -1, `no encontré la función "${name}" en ${file}`);
+  if (src.slice(i - 6, i) === 'async ') i -= 6;
   const lines = src.slice(i).split('\n');
   const end = lines.findIndex((l, k) => k > 0 && l === '}');
   assert.notEqual(end, -1, `no encontré el cierre de "${name}"`);

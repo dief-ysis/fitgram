@@ -29,7 +29,9 @@ const HEAVY_CACHE = `${VERSION}-heavy`;
    error clásico con los service workers. Como el documento va primero a la red,
    networkFirst guarda la copia fresca en cada visita con conexión, y la copia
    guardada solo se usa cuando no hay red. Asi VERSION solo hay que subirlo
-   cuando cambian estas listas o la logica de este archivo. */
+   cuando cambian estas listas, la logica de este archivo, o MediaPipe (lib/,
+   su .wasm o los modelos): esos pesados no se refrescan, y el .js nuevo con el
+   .wasm viejo deja la detección rota. test/sw.test.mjs lo vigila. */
 const SHELL = [
   './manifest.webmanifest',
   './icono.svg',
@@ -72,6 +74,19 @@ self.addEventListener('activate', (e) => {
   })());
 });
 
+/**
+ * Borra las copias de este mismo archivo con otro `?v=`. El núcleo se pide con el hash de su contenido
+ * (`fitgram_nucleo.wasm?v=…`), y sin esto cada publicación dejaba otros ~318 KB guardados para siempre.
+ */
+async function limpiarViejas(cache, req) {
+  const u = new URL(req.url);
+  if (!u.searchParams.has('v')) return;
+  for (const k of await cache.keys()) {
+    const o = new URL(k.url);
+    if (o.pathname === u.pathname && o.search !== u.search) await cache.delete(k);
+  }
+}
+
 async function cacheFirst(req, cacheName, revalidate) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(req);
@@ -83,20 +98,29 @@ async function cacheFirst(req, cacheName, revalidate) {
     return hit;
   }
   const res = await fetch(req);
-  if (res.ok) await cache.put(req, res.clone());
+  if (res.ok) {
+    await cache.put(req, res.clone());
+    await limpiarViejas(cache, req);
+  }
   return res;
 }
 
-async function networkFirst(req, cacheName) {
+/** Cuánto se espera a la red antes de abrir con la copia guardada (WiFi de feria: conecta, pero no pasa nada). */
+const ESPERA_RED_MS = 3000;
+
+async function networkFirst(e, cacheName) {
+  const req = e.request;
   const cache = await caches.open(cacheName);
-  try {
-    const res = await fetch(req);
+  const red = fetch(req).then(async (res) => {
     if (res.ok) await cache.put(req, res.clone());
     return res;
-  } catch (err) {
+  });
+  e.waitUntil(red.catch(() => {})); // si llega tarde, igual refresca la copia para la próxima vez
+  try {
+    return await Promise.race([red, new Promise((_, no) => setTimeout(() => no(new Error('red lenta')), ESPERA_RED_MS))]);
+  } catch {
     const hit = (await cache.match(req)) || (await cache.match('./index.html')) || (await cache.match('./'));
-    if (hit) return hit;
-    throw err;
+    return hit || red; // sin copia guardada no queda otra que esperar a la red
   }
 }
 
@@ -107,7 +131,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return; // nada de terceros
   const policy = policyFor(url.pathname);
   if (policy === 'heavy') e.respondWith(cacheFirst(req, HEAVY_CACHE, false));
-  else if (policy === 'document') e.respondWith(networkFirst(req, SHELL_CACHE));
+  else if (policy === 'document') e.respondWith(networkFirst(e, SHELL_CACHE));
   else e.respondWith(cacheFirst(req, SHELL_CACHE, true));
 });
 
