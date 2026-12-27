@@ -97,16 +97,32 @@ const TESTS = {
       'Revisa que se vean tus hombros, tu cadera y los dos pies.',
     ],
   },
+  hang: {
+    n: '—', name: 'Colgarse en barra', short: 'Colgarse', measures: 'Agarre y hombros', equipment: 'Barra fija',
+    unit: 's', unitLong: 'colgado', fuente: 'criterio provisorio de FitGram',
+    measure: 'Cómo lo mide FitGram: el reloj corre mientras estás colgado con los brazos estirados. Si doblas los codos, te avisa; si sueltas la barra, la prueba termina.',
+    protocolo: [
+      'Agarre prono (palmas hacia adelante), un poco más ancho que los hombros.',
+      'Brazos completamente estirados y los pies sin tocar el suelo.',
+      'Quieto: sin balancearte ni tirar hacia arriba.',
+      'No hay un protocolo ni un baremo publicado para colgarse: la meta es de progresión, no una categoría.',
+    ],
+    setup: [
+      'Deja el teléfono en vertical, apoyado a la altura de la cintura.',
+      'Ponte de lado a la cámara, a unos 2,5 a 3 metros de la barra.',
+      'Revisa que se vean la barra, tus manos y tus pies.',
+    ],
+  },
 };
 
 const END_TEXT = {
   manual: 'terminaste la prueba',
   technique: { pushup: 'dos repeticiones seguidas no válidas', squat: 'dos repeticiones seguidas no válidas', plank: 'dos avisos seguidos sin corregir la postura',
-    sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió',
+    sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió', hang: 'doblaste los codos y no los estiraste',
     pullup: 'dos repeticiones seguidas no válidas', dip: 'dos repeticiones seguidas no válidas' },
   pause: 'pausa de más de 4 s; el protocolo no permite descansar',
   position_lost: { pushup: 'se perdió la posición', squat: 'se perdió la posición', plank: 'se perdió la posición',
-    sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie',
+    sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie', hang: 'soltaste la barra o te subiste',
     pullup: 'soltaste la barra o apoyaste los pies', dip: 'dejaste las paralelas o apoyaste los pies' },
   not_visible: 'la cámara dejó de verte',
   video_end: 'terminó el video',
