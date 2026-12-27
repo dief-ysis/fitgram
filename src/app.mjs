@@ -107,7 +107,7 @@ function normsFor(test) {
 
 /* ------------------------------------------------------------------ navegación */
 
-const SCREENS = ['onb', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game', 'arbol'];
+const SCREENS = ['onb', 'hoy', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game', 'arbol'];
 
 function show(name) {
   if (S.screen === 'run' && name !== 'run') Runner.teardown();
@@ -118,7 +118,9 @@ function show(name) {
   const inApp = name !== 'onb' && name !== 'run';
   $('tabs').hidden = !inApp;
   for (const b of $('tabs').querySelectorAll('button')) {
-    const cur = (b.dataset.tab === 'hub' && ['hub', 'intro', 'result', 'arbol'].includes(name)) || (b.dataset.tab === name);
+    // Cada pantalla marca la pestaña a la que pertenece (el juego, la de donde se abrió).
+    const de = { intro: 'hub', result: 'hub', game: S.volverA || 'hoy' }[name] ?? name;
+    const cur = b.dataset.tab === de;
     if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   const t = S.test ? TESTS[S.test] : null;
@@ -126,7 +128,10 @@ function show(name) {
   $('head-right').textContent = name === 'onb' ? (S.stand ? 'Modo stand' : `${AGE_RANGE.min} a ${AGE_RANGE.max} años`)
     : (name === 'intro' || name === 'run' || name === 'result') && t ? numeroPrueba(t) : profileTag();
   window.scrollTo(0, 0);
+  if (name === 'hoy') renderHoy();
   if (name === 'hub') renderHub();
+  if (name === 'arbol') Arbol.render();
+  if (name === 'hoy' || name === 'arbol') S.volverA = name;
   if (name === 'profile') renderProfile();
   if (name === 'valid') renderValid();
   if (name !== 'game') Game.teardown();
@@ -216,25 +221,36 @@ function renderHub() {
   for (const id of BARRA) barra.appendChild(tarjetaPrueba(id, null));
   const done = ORDER.filter((t) => S.results[t]).length;
   $('hub-title').textContent = done === 3 ? 'Tu evaluación · completa' : 'Tu evaluación';
-  // Arriba, lo diario: el juego y la racha. Abajo, la evaluación con tablas, que es periódica.
-  const dia = estadoDelDia(diasJugados(), fechaLocal());
-  $('hoy-titulo').textContent = dia.titulo;
-  $('hoy-detalle').textContent = dia.detalle;
-  const arb = Ar.resumen(ArP.leer());
-  $('hoy-arbol').textContent = arb.hechos ? `Llevas ${arb.hechos} de ${arb.total} ejercicios dominados.` : 'Ejercicios que se desbloquean al dominar los anteriores.';
   const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
   $('hub-eval').textContent = aviso.texto;
   $('hub-eval').classList.toggle('toca', aviso.toca && done > 0);
-  $('hub-hoy-sub').textContent = S.settings.mostrarJuego
-    ? (dia.jugoHoy ? 'Ya entrenaste hoy.' : 'Entrena unos minutos con el juego. La evaluación es cada cierto tiempo.')
-    : 'Tu evaluación de condición física.';
   const sinTabla = S.profile.age != null && !coversAge(S.profile.age);
   $('hub-sub').textContent = `${profileTag()}. ${sinTabla ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años: verás el conteo, no la categoría.` : hasDemoData() ? 'Estás viendo datos de demostración.' : done === 3 ? 'Puedes repetir cualquier prueba cuando quieras.' : '3 pruebas. Descansa lo que necesites entre una y otra.'}`;
-  // El juego es un prototipo: se puede ocultar desde Ajustes (por ejemplo, para el pitch) sin publicar otra versión.
-  $('btn-open-game').hidden = !S.settings.mostrarJuego;
   const btn = $('btn-hub');
   btn.textContent = next ? `${done ? 'Continuar' : 'Comenzar'} · ${TESTS[next].short}` : 'Ver mi estado de forma';
   btn.onclick = () => (next ? openIntro(next) : show('profile'));
+}
+
+/** Pestaña Hoy: lo del día (juego y racha), el próximo paso del árbol y si toca evaluarse. */
+function renderHoy() {
+  const dia = estadoDelDia(diasJugados(), fechaLocal());
+  $('hoy-titulo').textContent = dia.titulo;
+  $('hoy-detalle').textContent = dia.detalle;
+  const dom = ArP.leer(), arb = Ar.resumen(dom);
+  // El próximo ejercicio por dominar: el primero disponible de la rama que se estaba mirando, si no de cualquiera.
+  const ramas = [Arbol.rama, ...Object.keys(Ar.RAMAS).filter((r) => r !== Arbol.rama)];
+  let sig = null;
+  for (const r of ramas) { sig = Ar.nodosDeRama(r).find((n) => Ar.estado(n.id, dom) === 'disponible'); if (sig) break; }
+  $('hoy-reto-titulo').textContent = sig ? `Siguiente: ${sig.nombre}` : 'Tu árbol de habilidades';
+  $('hoy-arbol').textContent = `${sig?.meta ? `Meta: ${sig.meta}. ` : ''}Llevas ${arb.hechos} de ${arb.total} ejercicios dominados.`;
+  const done = ORDER.filter((t) => S.results[t]).length;
+  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
+  $('hoy-eval').textContent = done ? aviso.texto : 'Todavía no te evalúas. Son 3 pruebas, unos 10 minutos.';
+  $('btn-hoy-eval').classList.toggle('toca', aviso.toca && done > 0);
+  $('hub-hoy-sub').textContent = dia.jugoHoy ? 'Ya entrenaste hoy.' : 'Entrena unos minutos con el juego. La evaluación es cada cierto tiempo.';
+  // El juego es un prototipo: se puede ocultar desde Ajustes (por ejemplo, para el pitch) sin publicar otra versión.
+  $('btn-open-game').hidden = !S.settings.mostrarJuego;
+  $('btn-entrenar-juego').hidden = !S.settings.mostrarJuego;
 }
 
 /* ------------------------------------------------------------------ introducción */
@@ -2131,8 +2147,8 @@ function renderSettings() {
 /* ------------------------------------------------------------------ arranque */
 
 function bind() {
-  $('brand').addEventListener('click', () => (S.profile.age && S.profile.sex ? show('hub') : show('onb')));
-  $('btn-onb').addEventListener('click', () => { S.settings.welcomed = true; saveStore(); show('hub'); });
+  $('brand').addEventListener('click', () => (S.profile.age && S.profile.sex ? show('hoy') : show('onb')));
+  $('btn-onb').addEventListener('click', () => { S.settings.welcomed = true; saveStore(); show('hoy'); });
   for (const b of $('tabs').querySelectorAll('button')) b.addEventListener('click', () => show(b.dataset.tab));
   $('btn-intro-back').addEventListener('click', () => show('hub'));
   $('btn-live').addEventListener('click', () => { Sensors.requestPermission(); Voice.unlock(); Sound.unlock(); Runner.open(S.test, 'live'); });
@@ -2162,7 +2178,7 @@ function bind() {
   $('set-grabar').addEventListener('change', (e) => { S.settings.grabarVideo = e.target.checked; saveStore(); });
   $('btn-ensayo').addEventListener('click', () => Ensayo.run());
   $('set-silueta').addEventListener('change', (e) => { S.settings.silueta = e.target.checked; saveStore(); });
-  $('set-juego').addEventListener('change', (e) => { S.settings.mostrarJuego = e.target.checked; saveStore(); if (S.screen === 'hub') renderHub(); });
+  $('set-juego').addEventListener('change', (e) => { S.settings.mostrarJuego = e.target.checked; saveStore(); if (S.screen === 'hub') renderHub(); if (S.screen === 'hoy') renderHoy(); $('btn-entrenar-juego').hidden = !S.settings.mostrarJuego; });
   const guardarMsg = (t) => { $('res-guardar-msg').textContent = t; };
   $('btn-save-video').addEventListener('click', async () => {
     const v = S.last?.video;
@@ -2236,10 +2252,11 @@ function bind() {
   });
   if (!yaInstalada && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('instalar-ios').hidden = false;
   $('btn-open-arbol').addEventListener('click', () => Arbol.open());
-  $('btn-arbol-back').addEventListener('click', () => show('hub'));
+  $('btn-hoy-eval').addEventListener('click', () => show('hub'));
+  $('btn-entrenar-juego').addEventListener('click', () => Game.open());
   $('btn-game-start').addEventListener('click', () => Game.start());
   $('btn-game-stop').addEventListener('click', () => { if (Game.state) Game.finish(); else { Game.teardown(); Game.open(); } });
-  $('btn-game-back').addEventListener('click', () => show('hub'));
+  $('btn-game-back').addEventListener('click', () => show(S.volverA || 'hoy'));
   window.addEventListener('resize', () => { if (S.screen === 'game') Game.resize(); });
   $('btn-offline').addEventListener('click', () => {
     $('btn-offline').disabled = true;
@@ -2386,6 +2403,7 @@ async function sincronizarCuenta() {
   saveStore();
   guardarCuenta({ ...c, sincronizado: Date.now() });
   renderCuenta();
+  if (S.screen === 'hoy') renderHoy();
   if (S.screen === 'hub') renderHub();
   if (S.screen === 'profile') renderProfile();
 }
@@ -2451,7 +2469,7 @@ function boot() {
   try { modo = new URLSearchParams(location.search).get('modo'); } catch { /* ignore */ }
   if (modo === 'stand') { enterStand(); return; }
   if (modo === 'validacion') { openValid(); return; }
-  if (S.profile.age && S.profile.sex) show('hub'); else show('onb');
+  if (S.profile.age && S.profile.sex) show('hoy'); else show('onb');
 }
 
 if (typeof document !== 'undefined') {
