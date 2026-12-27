@@ -123,4 +123,22 @@ const Engine = {
   },
 };
 
-export { CFG, MP_VERSION, URLS, fetchBytes, fetchModel, Engine };
+/**
+ * Cuánto esperar entre una detección y la siguiente en vivo (26-dic-2026, teléfonos viejos).
+ *
+ * La detección corre en el hilo de la página: si tarda 60 ms y se pide en cada cuadro, el hilo queda ocupado
+ * todo el tiempo y la pantalla se traba (botones que no responden, video a saltos). Cuando el promedio pasa de
+ * `lentoMs`, se deja un respiro de `respiro` veces lo que tarda (con 60 ms: una detección cada 66 ms, ~15 por
+ * segundo, y 6 ms libres para la página en cada vuelta). El respiro es chico a propósito: con menos cuadros, la
+ * mediana que suaviza cada ángulo junta menos muestras y el ruido pesa más. En las sesiones sintéticas, una cada
+ * 66 ms cuenta igual que en cada cuadro, pero una cada 75 ms ya deja pasar una flexión sin extender del todo.
+ * @param {number[]} ms lo que tardaron las últimas detecciones
+ * @returns {number} ms mínimos desde el inicio de la detección anterior (0 = en cada cuadro)
+ */
+function pausaEntreDetecciones(ms, { lentoMs = 40, respiro = 1.1, maxMs = 150, minMuestras = 10 } = {}) {
+  if (!Array.isArray(ms) || ms.length < minMuestras) return 0;
+  const prom = ms.reduce((a, b) => a + b, 0) / ms.length;
+  return prom > lentoMs ? Math.min(maxMs, prom * respiro) : 0;
+}
+
+export { CFG, MP_VERSION, URLS, fetchBytes, fetchModel, Engine, pausaEntreDetecciones };

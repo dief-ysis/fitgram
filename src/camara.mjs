@@ -22,10 +22,11 @@ async function openCameraStream(facing) {
   if (!md?.getUserMedia) throw new Error('getUserMedia no disponible');
   return md.getUserMedia({
     audio: false,
-    // En teléfonos, 960x540: MediaPipe igual achica la imagen para detectar, y subir menos píxeles por cuadro ayuda en
-    // los que van lentos. Tablets y computadores siguen en 1280x720 (27-nov).
+    // En teléfonos, 640x360: MediaPipe igual achica la imagen a 256x256 para detectar, así que más píxeles solo
+    // cuestan copiarlos a la GPU en cada cuadro, y eso pesa en los teléfonos viejos (26-dic; antes 960x540).
+    // Tablets y computadores siguen en 1280x720 (27-nov).
     video: esTelefono()
-      ? { facingMode: facing, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } }
+      ? { facingMode: facing, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } }
       : { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
   });
 }
