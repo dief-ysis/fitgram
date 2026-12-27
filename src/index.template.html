@@ -318,6 +318,11 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 .eval-cab .lbl { margin: 0; font-size: 15px; }
 .eval-aviso { margin: 0; }
 .eval-aviso.toca { color: var(--warn); font-weight: 600; }
+.game-card.toca { border-color: var(--warn); }
+.game-card .test-n .ic { width: 30px; height: 30px; }
+.game-card.toca .test-q { color: var(--warn); font-weight: 600; }
+details.equipo { border-top: 1px solid var(--line, #ccc); padding-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+details.equipo > summary { cursor: pointer; list-style: revert; }
 /* árbol de habilidades */
 #arbol-ramas .pill { font-size: 17px; padding: 0 4px; }
 #arbol-ramas .pill[aria-pressed="true"] { background: var(--rama); border-color: var(--rama); color: #fff; }
@@ -419,14 +424,14 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   </section>
 
   <!-- 2. Evaluación -->
-  <section class="screen" id="scr-hub" hidden>
+  <!-- Hoy: lo del día. El juego es el día a día; la evaluación, periódica (idea de José, post feria). -->
+  <section class="screen" id="scr-hoy" hidden>
     <div>
       <h1 class="screen-title">Hoy</h1>
       <p class="screen-sub" id="hub-hoy-sub"></p>
     </div>
-    <!-- Idea de José (post feria): el juego es el día a día; la evaluación, periódica. -->
-    <button class="game-card hoy-card" id="btn-open-game" type="button">
-      <span class="test-n" aria-hidden="true">★</span>
+<button class="game-card hoy-card" id="btn-open-game" type="button">
+      <span class="test-n" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><rect x="2" y="6" width="20" height="12" rx="3"/></svg></span>
       <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
         <span class="test-name" id="hoy-titulo">Juego de hoy</span>
         <span class="test-q" id="hoy-detalle"></span>
@@ -434,12 +439,30 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
       <span class="hoy-ir" aria-hidden="true">Jugar ›</span>
     </button>
     <button class="game-card" id="btn-open-arbol" type="button">
-      <span class="test-n" aria-hidden="true">⌥</span>
+      <span class="test-n" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v1.5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8.5M12 13v2.5"/></svg></span>
       <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
-        <span class="test-name">Árbol de habilidades</span>
+        <span class="test-name" id="hoy-reto-titulo">Tu árbol de habilidades</span>
         <span class="test-q" id="hoy-arbol">Ejercicios que se desbloquean al dominar los anteriores.</span>
       </span>
+      <span class="hoy-ir" aria-hidden="true">Ver ›</span>
     </button>
+    <button class="game-card" id="btn-hoy-eval" type="button">
+      <span class="test-n" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name">Tu evaluación</span>
+        <span class="test-q" id="hoy-eval"></span>
+      </span>
+      <span class="hoy-ir" aria-hidden="true">Ir ›</span>
+    </button>
+    <button class="btn ghost" id="btn-instalar" type="button" hidden>Instalar FitGram en este teléfono</button>
+    <p class="small muted" id="instalar-ios" style="margin:0" hidden>Para instalarla en iPhone: botón Compartir → «Agregar a pantalla de inicio».</p>
+  </section>
+
+  <section class="screen" id="scr-hub" hidden>
+    <div>
+      <h1 class="screen-title">Evaluar</h1>
+      <p class="screen-sub">Tu condición física comparada con tablas para tu edad. Se repite cada cierto tiempo.</p>
+    </div>
     <div class="eval-cab">
       <h2 class="lbl" id="hub-title">Tu evaluación</h2>
       <p class="small eval-aviso" id="hub-eval"></p>
@@ -450,8 +473,6 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
     <div class="lbl" style="margin-top:6px">Con barra · opcionales</div>
     <p class="small muted" style="margin:-6px 0 0">Necesitas una barra fija o barras paralelas. No entran en el índice FitGram.</p>
     <div class="test-list" id="test-list-barra"></div>
-    <button class="btn ghost" id="btn-instalar" type="button" hidden>Instalar FitGram en este teléfono</button>
-    <p class="small muted" id="instalar-ios" style="margin:0" hidden>Para instalarla en iPhone: botón Compartir → «Agregar a pantalla de inicio».</p>
     <p class="small muted" style="margin:0">Resultados referenciales. No reemplazan una evaluación profesional.</p>
   </section>
 
@@ -604,7 +625,23 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
         <button class="btn quiet sm" id="btn-exp-csv" type="button">Exportar CSV</button>
         <button class="btn quiet sm" id="btn-exp-json" type="button">Exportar JSON</button>
       </div>
-      <div class="small muted">Tus resultados viven solo en este teléfono. Exporta para guardarlos o pasarlos a otro equipo. Solo números y fechas: nunca video.</div>
+      <div class="small muted">Tus resultados viven en este teléfono (y en tu cuenta, si la usas). Exporta para guardarlos o pasarlos a otro equipo. Solo números y fechas: nunca video.</div>
+    </div>
+    <div class="card pad field" id="cuenta-box">
+      <div class="lbl">Tu cuenta (prueba)</div>
+      <div class="small muted">Opcional. Guarda tus resultados y tu árbol en el servidor de FitGram para verlos en otro teléfono. Solo pide un apodo y una clave: ni correo ni nombre.</div>
+      <details class="small"><summary>Servidor</summary>
+        <input class="inp" id="cuenta-servidor" type="url" autocomplete="off" placeholder="https://…" spellcheck="false" aria-label="Dirección del servidor">
+      </details>
+      <div id="cuenta-form">
+        <label class="lbl" for="cuenta-apodo" style="color:var(--ink)">Apodo</label>
+        <input class="inp" id="cuenta-apodo" type="text" autocomplete="username" maxlength="24" spellcheck="false">
+        <label class="lbl" for="cuenta-clave" style="color:var(--ink)">Clave (8 caracteres o más)</label>
+        <input class="inp" id="cuenta-clave" type="password" autocomplete="current-password" maxlength="72">
+        <div class="btn-row"><button class="btn sm" id="btn-cuenta-entrar" type="button">Entrar</button><button class="btn ghost sm" id="btn-cuenta-crear" type="button">Crear cuenta</button></div>
+      </div>
+      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button></div>
+      <div class="small" id="cuenta-estado" role="status"></div>
     </div>
     <div class="note small" id="prof-note"></div>
     <div class="card pad" style="display:flex;flex-direction:column;gap:6px">
@@ -613,6 +650,7 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
     </div>
     <div class="btn-row">
       <button class="btn" id="btn-prof-eval" type="button">Ir a evaluar</button>
+      <button class="btn ghost" id="btn-edit-profile" type="button">Cambiar edad o sexo</button>
     </div>
     <button class="link-btn" id="btn-reset" type="button">Borrar mis datos de este teléfono</button>
     <div class="note warn small" id="reset-confirm" hidden>
@@ -660,13 +698,24 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
   <!-- 7. Modo validación (para el equipo, no para quien se evalúa) -->
   <section class="screen" id="scr-arbol" hidden>
     <div>
-      <h1 class="screen-title">Árbol de habilidades</h1>
-      <p class="screen-sub" id="arbol-sub"></p>
+      <h1 class="screen-title">Entrenar</h1>
+      <p class="screen-sub">Juega con tu cuerpo como control, o avanza en tu árbol de habilidades.</p>
+    </div>
+    <button class="game-card" id="btn-entrenar-juego" type="button">
+      <span class="test-n" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><rect x="2" y="6" width="20" height="12" rx="3"/></svg></span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span class="test-name">Juegos</span>
+        <span class="test-q">Sentadillas, flexiones o press: tu cuerpo mueve el avatar.</span>
+      </span>
+      <span class="hoy-ir" aria-hidden="true">Jugar ›</span>
+    </button>
+    <div>
+      <h2 class="lbl">Árbol de habilidades</h2>
+      <p class="small muted" id="arbol-sub" style="margin:4px 0 0"></p>
     </div>
     <div class="pill-row" id="arbol-ramas"></div>
     <div id="arbol-lista" class="arbol-lista"></div>
     <p class="small muted" style="margin:0">Esquema de José Golborne. Los COMBO piden ejercicios de dos ramas.</p>
-    <div class="btn-row"><button class="btn ghost" id="btn-arbol-back" type="button">Volver</button></div>
   </section>
 
   <section class="screen" id="scr-valid" hidden>
@@ -747,6 +796,8 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
 
 <nav class="tabs" id="tabs" aria-label="Secciones" hidden>
   <div class="wrap">
+    <button type="button" data-tab="hoy"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg><span>Hoy</span></button>
+    <button type="button" data-tab="arbol"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg><span>Entrenar</span></button>
     <button type="button" data-tab="hub"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg><span>Evaluar</span></button>
     <button type="button" data-tab="profile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>Perfil</span></button>
   </div>
@@ -757,11 +808,8 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
     <div class="result-head"><h2 class="screen-title" id="sheet-title" style="font-size:30px">Ajustes</h2><button class="icon-btn" id="sheet-close" type="button" aria-label="Cerrar ajustes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <label class="toggle-row" for="set-voice"><span>Voz: cuenta las repeticiones y avisa la técnica</span><input type="checkbox" id="set-voice"></label>
     <label class="toggle-row" for="set-angles"><span>Mostrar ángulos sobre el esqueleto</span><input type="checkbox" id="set-angles"></label>
-    <label class="toggle-row" for="set-calidad"><span>Mostrar la estabilidad y el rendimiento de la detección</span><input type="checkbox" id="set-calidad"></label>
     <label class="toggle-row" for="set-silueta"><span>Mostrar la silueta guía con la posición inicial</span><input type="checkbox" id="set-silueta"></label>
-    <label class="toggle-row" for="set-juego"><span>Mostrar el juego (prototipo) en la pantalla de evaluación</span><input type="checkbox" id="set-juego"></label>
     <label class="toggle-row" for="set-grabar"><span>Grabar video con el esqueleto (queda solo en tu teléfono)</span><input type="checkbox" id="set-grabar"></label>
-    <div class="small muted">Un número en la imagen y en el resultado. Sirve para comparar condiciones —luz, ropa, distancia, teléfono— y ajustar con datos cuándo la app debería avisar. Los umbrales actuales salen de pruebas sintéticas y son provisorios.</div>
     <div class="field">
       <div class="lbl">Inclinación del teléfono</div>
       <label class="toggle-row" for="set-tilt"><span>Corregir la inclinación del teléfono</span><input type="checkbox" id="set-tilt"></label>
@@ -780,33 +828,31 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
       <button class="btn quiet sm" id="btn-offline" type="button">Preparar para usar sin conexión</button>
       <div class="small muted">Guarda el detector y los dos modelos (unos 29 MB) en este teléfono. Después la app abre y mide en modo avión, sin pedirle nada a ningún servidor.</div>
     </div>
-    <div class="field" id="cuenta-box">
-      <div class="lbl">Cuenta (prueba)</div>
-      <div class="small muted">Opcional. Guarda tus resultados y tu árbol en el servidor de FitGram para verlos en otro teléfono. Solo pide un apodo y una clave: ni correo ni nombre.</div>
-      <details class="small"><summary>Servidor</summary>
-        <input class="inp" id="cuenta-servidor" type="url" autocomplete="off" placeholder="https://…" spellcheck="false" aria-label="Dirección del servidor">
-      </details>
-      <div id="cuenta-form">
-        <label class="lbl" for="cuenta-apodo" style="color:var(--ink)">Apodo</label>
-        <input class="inp" id="cuenta-apodo" type="text" autocomplete="username" maxlength="24" spellcheck="false">
-        <label class="lbl" for="cuenta-clave" style="color:var(--ink)">Clave (8 caracteres o más)</label>
-        <input class="inp" id="cuenta-clave" type="password" autocomplete="current-password" maxlength="72">
-        <div class="btn-row"><button class="btn sm" id="btn-cuenta-entrar" type="button">Entrar</button><button class="btn ghost sm" id="btn-cuenta-crear" type="button">Crear cuenta</button></div>
+    <details class="field equipo">
+      <summary class="lbl">Para el equipo</summary>
+      <div class="small muted">Herramientas para presentar, validar y revisar la detección. Quien solo se evalúa no las necesita.</div>
+      <label class="toggle-row" for="set-calidad"><span>Mostrar la estabilidad y el rendimiento de la detección</span><input type="checkbox" id="set-calidad"></label>
+      <div class="small muted">Un número en la imagen y en el resultado. Sirve para comparar condiciones —luz, ropa, distancia, teléfono— y ajustar con datos cuándo la app debería avisar. Los umbrales actuales salen de pruebas sintéticas y son provisorios.</div>
+      <label class="toggle-row" for="set-juego"><span>Mostrar el juego (prototipo) en Hoy y Entrenar</span><input type="checkbox" id="set-juego"></label>
+      <div class="field">
+        <div class="lbl">Ensayo antes de presentar</div>
+        <div class="small muted">Revisa en un toque si este equipo está listo: cámara, detector, velocidad, sensores, voz, sin conexión y batería. Pide la cámara unos segundos.</div>
+        <button class="btn quiet sm" id="btn-ensayo" type="button">Revisar todo</button>
+        <ul class="ensayo" id="ensayo-out" aria-live="polite"></ul>
       </div>
-      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button></div>
-      <div class="small" id="cuenta-estado" role="status"></div>
-    </div>
-    <div class="field">
-      <div class="lbl">Ensayo antes de presentar</div>
-      <div class="small muted">Revisa en un toque si este equipo está listo: cámara, detector, velocidad, sensores, voz, sin conexión y batería. Pide la cámara unos segundos.</div>
-      <button class="btn quiet sm" id="btn-ensayo" type="button">Revisar todo</button>
-      <ul class="ensayo" id="ensayo-out" aria-live="polite"></ul>
-    </div>
-    <div class="field">
-      <div class="lbl">Motor</div>
-      <div class="small" id="engine-info">Sin cargar todavía.</div>
-      <button class="btn quiet sm" id="btn-engine-test" type="button">Cargar el detector ahora</button>
-    </div>
+      <div class="field">
+        <div class="lbl">Motor</div>
+        <div class="small" id="engine-info">Sin cargar todavía.</div>
+        <button class="btn quiet sm" id="btn-engine-test" type="button">Cargar el detector ahora</button>
+      </div>
+      <div class="field">
+        <div class="lbl">Elevador 3D</div>
+        <div class="small">MediaPipe world, convertido al esqueleto Human3.6M de 17 articulaciones. VideoPose3D queda listo para conectarse en la fase 2.</div>
+      </div>
+      <label class="toggle-row" for="set-stand"><span>Modo stand: cualquier edad, nada se guarda</span><input type="checkbox" id="set-stand"></label>
+      <label class="toggle-row" for="set-valid"><span>Modo validación: comparar con evaluadores humanos</span><input type="checkbox" id="set-valid"></label>
+      <button class="btn quiet sm" id="btn-open-valid" type="button" hidden>Abrir modo validación</button>
+    </details>
     <div class="field">
       <div class="lbl">Qué hace FitGram</div>
       <ul class="small" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px">
@@ -815,14 +861,6 @@ body.jugando .game-wrap { width: min(100%, calc((100dvh - 200px) * 3 / 4)); marg
         <li>Todo ocurre en tu teléfono: el video no se guarda ni se envía a ninguna parte.</li>
       </ul>
     </div>
-    <div class="field">
-      <div class="lbl">Elevador 3D</div>
-      <div class="small">MediaPipe world, convertido al esqueleto Human3.6M de 17 articulaciones. VideoPose3D queda listo para conectarse en la fase 2.</div>
-    </div>
-    <label class="toggle-row" for="set-stand"><span>Modo stand: cualquier edad, nada se guarda</span><input type="checkbox" id="set-stand"></label>
-    <label class="toggle-row" for="set-valid"><span>Modo validación: comparar con evaluadores humanos</span><input type="checkbox" id="set-valid"></label>
-    <button class="btn quiet sm" id="btn-open-valid" type="button" hidden>Abrir modo validación</button>
-    <button class="btn ghost sm" id="btn-edit-profile" type="button">Cambiar edad o sexo</button>
   </div>
 </div>
 
