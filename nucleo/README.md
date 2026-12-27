@@ -79,3 +79,25 @@ No hace falta instalar Rust: corre en Docker (`rust:1-slim`).
 | exercises (conteo) | ✅ en Rust: 240 sesiones sintéticas idénticas bit a bit al JS anterior. La huella del código sale de `src/ejercicios.rs` (build.rs), así que cambió (decidido el 26-dic-2026: aún no hay producción) |
 | validation, game, synth | pendiente |
 | app, pantallas, camara, sonido, sensors, skeleton (dibujo) | se quedan en JS |
+
+## Lo que se ganó (medido el 27-dic-2026)
+
+Misma máquina, mismas sesiones sintéticas de las 5 pruebas (Node 26, mediana de 3 corridas). JS = `main` antes del
+núcleo (1e6c12a); Rust = `main` con las tres etapas (ac443a9). Script: `medir.mjs`, en la conversación del 27-dic.
+
+| Por cuadro (µs) | JS | Rust |
+|---|---:|---:|
+| Orientación (estimador con imagen + corrección) | 68 | 84 |
+| Conteo (analizador) | 77 | 85 |
+| Estabilizar el dibujo | 9 | 9 |
+| Temblor | 4 | 3 |
+| Largos de hueso (vista 3D) | 589 | 100 |
+| Recorrido | 1 | 29 |
+| **Total** | **749** | **311** |
+
+- Lo que se gana sale casi todo de los largos de hueso de la vista 3D; el resto quedó igual o un poco más lento,
+  porque cada llamada al núcleo cruza en JSON. El recorrido es el caso peor (1 → 29 µs) y se puede arreglar.
+- Comparado con el detector de pose (20–60 ms por cuadro en un teléfono viejo), la diferencia es de ~0,4 ms por cuadro
+  en un computador (unos 1–2 ms en un teléfono viejo): poco frente al detector.
+- Cosas de una vez: guardar una medición 0,18 → 1,6 ms; al abrir el perfil, 0,005 → 1 ms. No se notan.
+- Carga: 14 → 34 ms (compilar el `.wasm`). Descarga: 194 → 302 KB comprimidos (+108 KB).
