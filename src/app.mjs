@@ -62,7 +62,7 @@ function loadStore() {
 }
 function saveStore() {
   if (S.stand) return; // modo stand: no se escribe nada en este teléfono
-  try { localStorage.setItem(STORE_KEY, JSON.stringify({ profile: S.profile, results: S.results, history: S.history, settings: S.settings })); } catch { /* storage unavailable */ }
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ profile: S.profile, results: S.results, history: S.history, settings: S.settings, borrados: S.borrados })); } catch { /* storage unavailable */ }
 }
 
 /* ------------------------------------------------------------------ voz y sonido */
@@ -81,6 +81,7 @@ const S = {
   results: restored.results,
   settings: Object.assign({}, DEFAULT_SETTINGS, stored.settings || {}),
   valid: loadValid(), // mediciones del modo validación, en su propia llave
+  borrados: stored.borrados || [], // mediciones borradas («prueba|fecha»), para que la sincronización no las traiga de vuelta
   screen: null,
   stand: false, // modo stand: efímero, no toca el almacenamiento
   test: null,
@@ -2366,8 +2367,10 @@ function bind() {
     if (!window.confirm(`¿Borrar ${TESTS[t].short.toLowerCase()} del ${dateLabel(d)}? No se puede deshacer.`)) return;
     S.history = Hist.removeResult(S.history, t, d);
     S.results = Hist.latestMap(S.history, TODAS);
+    S.borrados = [...S.borrados, `${t}|${d}`];
     saveStore();
     renderProfile();
+    pedirSync();
   });
   $('btn-exp-csv').addEventListener('click', () => downloadText(`fitgram-mis-resultados-${stamp()}.csv`, '\ufeff' + Hist.toCSV(S.history, TODAS, describeForCsv), 'text/csv'));
   $('btn-exp-json').addEventListener('click', () => downloadText(`fitgram-mis-resultados-${stamp()}.json`,
@@ -2375,8 +2378,11 @@ function bind() {
   $('btn-reset').addEventListener('click', () => { $('reset-confirm').hidden = false; });
   $('btn-reset-no').addEventListener('click', () => { $('reset-confirm').hidden = true; });
   $('btn-reset-yes').addEventListener('click', () => {
-    try { localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
-    S.profile = { age: null, sex: null }; S.results = {}; S.history = Hist.emptyHistory(ORDER); S.last = null;
+    const c = leerCuenta();
+    if (c.token) Nube.crearCliente(c.servidor).salir(c.token); // si falla, el token vence solo
+    clearTimeout(syncPendiente);
+    try { for (const k of [STORE_KEY, ArP.CLAVE, ArP.CLAVE_EN, CLAVE_CUENTA]) localStorage.removeItem(k); } catch { /* ignore */ }
+    S.profile = { age: null, sex: null }; S.results = {}; S.history = Hist.emptyHistory(ORDER); S.last = null; S.borrados = [];
     // «Borrar todos mis datos» incluye los ajustes (HU-38): vuelven a los de fábrica.
     S.settings = Object.assign({}, DEFAULT_SETTINGS);
     $('reset-confirm').hidden = true;
@@ -2459,7 +2465,7 @@ async function sincronizarCuenta() {
   if (!c.token || !c.servidor) return;
   if (S.stand) { renderCuenta('En modo stand no se sincroniza.', true); return; }
   renderCuenta('Sincronizando…');
-  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()] };
+  const local = { profile: S.profile, history: S.history, arbol: [...ArP.leer()], arbolEn: ArP.leerEn(), borrados: S.borrados };
   const r = await Nube.sincronizar(Nube.crearCliente(c.servidor), c.token, local, TODAS);
   if (!r.ok) {
     if (r.status === 401) { delete c.token; guardarCuenta(c); }
@@ -2469,7 +2475,8 @@ async function sincronizarCuenta() {
   S.profile = r.datos.profile;
   S.history = r.datos.history;
   S.results = Hist.latestMap(S.history, TODAS);
-  ArP.guardar(new Set(r.datos.arbol));
+  S.borrados = r.datos.borrados;
+  ArP.guardar(new Set(r.datos.arbol), r.datos.arbolEn);
   saveStore();
   guardarCuenta({ ...c, sincronizado: Date.now() });
   renderCuenta();
