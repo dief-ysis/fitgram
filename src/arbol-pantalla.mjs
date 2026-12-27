@@ -8,7 +8,7 @@ import { $, esc } from './utiles.mjs';
 
 const CLAVE = 'fitgram-arbol-v1';
 
-let app = { show: () => {}, abrirJuego: () => {} };
+let app = { show: () => {}, abrirJuego: () => {}, probarDominio: () => {} };
 function conectarArbol(a) { app = a; }
 
 function leer() {
@@ -62,12 +62,22 @@ const Arbol = {
           ${n.combo ? '<span class="arbol-tag">Combo</span>' : ''}
         </div>
         ${st === 'bloqueado' ? `<p class="small muted">Necesitas: ${esc(faltan.join(' y '))}</p>` : ''}
-        ${n.meta ? `<p class="small">Meta: ${esc(n.meta)}</p>` : ''}`;
+        ${n.meta ? `<p class="small">Meta: ${esc(n.meta)}</p>` : ''}
+        ${n.prueba && st !== 'dominado' ? `<p class="small">Se demuestra con la cámara: ${n.prueba.unidad === 's' ? `${n.prueba.meta} segundos seguidos` : `${n.prueba.meta} repeticiones válidas`} en una sesión.</p>` : ''}`;
       if (st !== 'bloqueado') {
         const row = document.createElement('div');
         row.className = 'arbol-acciones';
+        // Con prueba: se demuestra con la cámara (ya no basta con decir «lo domino»). Desmarcar sigue siendo libre.
+        if (n.prueba && st !== 'dominado') {
+          const pr = document.createElement('button');
+          pr.type = 'button'; pr.className = 'btn sm';
+          pr.textContent = 'Probar que lo domino';
+          pr.addEventListener('click', () => app.probarDominio(n));
+          row.appendChild(pr);
+        }
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn ghost sm';
+        if (n.prueba && st !== 'dominado') b.hidden = true;
         b.textContent = st === 'dominado' ? 'Desmarcar' : 'Lo domino';
         b.addEventListener('click', () => {
           if (st === 'dominado') {

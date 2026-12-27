@@ -119,7 +119,7 @@ function show(name) {
   $('tabs').hidden = !inApp;
   for (const b of $('tabs').querySelectorAll('button')) {
     // Cada pantalla marca la pestaña a la que pertenece (el juego, la de donde se abrió).
-    const de = { intro: 'hub', result: 'hub', game: S.volverA || 'hoy' }[name] ?? name;
+    const de = { intro: S.dominio ? 'arbol' : 'hub', result: S.dominio ? 'arbol' : 'hub', run: 'hub', game: S.volverA || 'hoy' }[name] ?? name;
     const cur = b.dataset.tab === de;
     if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -317,8 +317,10 @@ function placementTopSVG(test) {
   </svg>`;
 }
 
-function openIntro(test) {
+function openIntro(test, dominio = null) {
   S.test = test;
+  // Prueba de dominio del árbol: la misma prueba con la cámara, pero con la meta del ejercicio y sin baremos.
+  S.dominio = dominio;
   const t = TESTS[test];
   $('intro-kicker').textContent = `${numeroPrueba(t)} · ${t.measures}`;
   $('intro-title').textContent = t.name;
@@ -331,7 +333,27 @@ function openIntro(test) {
   $('intro-proto-lbl').textContent = `Protocolo · ${sourceOf(test).short}`;
   $('intro-measure').textContent = t.measure;
   $('mode-hint').textContent = '';
+  if (dominio) {
+    $('intro-kicker').textContent = 'Árbol de habilidades · prueba de dominio';
+    $('intro-title').textContent = dominio.nombre;
+    $('intro-sub').textContent = `${textoMeta(dominio)} Si llegas, queda dominado y se desbloquea lo que sigue. No entra en tu evaluación.`;
+  }
   show('intro');
+}
+
+/** «Meta: 10 repeticiones válidas en una sesión.» (⚖️ las metas las define José, en nucleo/src/arbol.rs). */
+function textoMeta(d) {
+  return d.unidad === 's' ? `Meta: ${d.meta} segundos seguidos con buena técnica.` : `Meta: ${d.meta} repeticiones válidas en una sesión.`;
+}
+
+/** Abre la prueba de dominio de un ejercicio del árbol. */
+function probarDominio(n) {
+  openIntro(n.prueba.test, { id: n.id, nombre: n.nombre, ...n.prueba });
+}
+
+/** Opciones del analizador: en el árbol la flexión es siempre desde los pies (las otras variantes son otros ejercicios del árbol). */
+function opcionesAnalizador(test) {
+  return S.dominio && test === 'pushup' ? { variant: 'toes' } : { sex: S.profile.sex };
 }
 
 function sourceOf(test) {
@@ -369,7 +391,7 @@ const Runner = {
     $('video').classList.toggle('mirror', mode === 'live' && S.settings.facing === 'user');
     this.setHudIdle();
     this.setPos(null, 'Preparando…');
-    this.analyzer = createAnalyzer(test, { sex: S.profile.sex });
+    this.analyzer = createAnalyzer(test, opcionesAnalizador(test));
     this.smoother = new PoseSmoother();
     // Solo para dibujar y grabar: sostiene un rato los puntos que dejan de verse (el conteo usa los cuadros tal cual).
     this.estab = crearEstabilizador(); this.estabRec = crearEstabilizador();
@@ -573,7 +595,7 @@ const Runner = {
     if (this.mode === 'video') return this.runVideo();
     if (this.mode === 'demo') {
       this.demoT0 = performance.now();
-      this.analyzer = createAnalyzer(this.test, { sex: S.profile.sex });
+      this.analyzer = createAnalyzer(this.test, opcionesAnalizador(this.test));
       this.smoother.reset?.(); this.estab?.reiniciar(); this.estabRec?.reiniciar(); this.largos?.reiniciar(); this.largosRec?.reiniciar();
       this.level?.reset(); this.tilt = null; this.tiltLocked = false;
       this.countdown(3, () => { this.demoT0 = performance.now(); this.beginActive(this.demo.frames[0]?.t ?? 0, true); });
@@ -1355,7 +1377,7 @@ const Runner = {
     this.dejarDeVigilar();
     if (this.mode === 'video') this.haltVideo();
     this.phase = 'preview';
-    this.analyzer = createAnalyzer(this.test, { sex: S.profile.sex });
+    this.analyzer = createAnalyzer(this.test, opcionesAnalizador(this.test));
     this.st = null;
     $('btn-start').hidden = false; $('btn-stop').hidden = true;
     $('btn-flip').hidden = this.mode !== 'live';
@@ -1403,7 +1425,16 @@ const Runner = {
       sinVer: Number.isFinite(st.sinVer) ? st.sinVer : null,
       reglas: REGLAS,
       profile: { age: S.profile.age, sex: S.profile.sex } };
-    if (this.mode !== 'demo') {
+    const dom = S.dominio;
+    if (dom) {
+      // Prueba de dominio: no es una evaluación (no va al historial ni a los baremos). La demostración no cuenta.
+      const logrado = value >= dom.meta && this.mode !== 'demo';
+      if (logrado) {
+        const d = ArP.leer();
+        if (!d.has(dom.id)) { ArP.guardar(Ar.alternar(dom.id, d)); pedirSync(); }
+      }
+      result.dominio = { ...dom, logrado };
+    } else if (this.mode !== 'demo') {
       S.history = Hist.pushResult(S.history, this.test, result, TODAS);
       S.results = Hist.latestMap(S.history, TODAS);
       saveStore();
@@ -1453,6 +1484,26 @@ function buildDemo(test, sex) {
 
 /* ------------------------------------------------------------------ resultado */
 
+/** Resultado de una prueba de dominio: la meta del ejercicio en vez de la tabla de baremos. */
+function renderDominio(r) {
+  const d = r.dominio, demo = !!S.last?.demo;
+  $('res-kicker').textContent = `Árbol de habilidades · ${d.nombre}${demo ? ' · demostración' : ''}`;
+  $('res-title').textContent = d.logrado ? '¡Lo dominas!' : demo ? 'Resultado de la demostración' : 'Todavía no';
+  $('res-cat').textContent = d.logrado ? 'Dominado' : '';
+  $('res-meter').innerHTML = '';
+  $('res-delta').innerHTML = '';
+  const falta = Math.max(0, Math.ceil((d.meta - r.value) * 10) / 10);
+  $('res-next').textContent = d.logrado
+    ? 'Quedó marcado en tu árbol y se desbloquea lo que sigue.'
+    : demo ? 'La demostración no marca ejercicios en tu árbol.'
+      : `${textoMeta(d)} Te faltaron ${d.unidad === 's' ? `${num(falta, 0)} s` : `${falta} ${falta === 1 ? 'repetición' : 'repeticiones'}`}. Descansa y vuelve a intentarlo.`;
+  $('res-table-card').hidden = true;
+  const bn = $('btn-res-next');
+  bn.textContent = 'Volver a Entrenar';
+  bn.onclick = () => show('arbol');
+  $('btn-res-retry').onclick = () => openIntro(S.test, { ...d, logrado: undefined });
+}
+
 let Review = null;
 
 function renderResult(test) {
@@ -1488,6 +1539,7 @@ function renderResult(test) {
       : '');
   $('res-next').textContent = cls ? (cls.next ? `Te faltan ${t.unit === 's' ? num(cls.next.needed, 0) + ' s' : cls.next.needed + (cls.next.needed === 1 ? ' repetición' : ' repeticiones')} para llegar a «${cls.next.label}».` : 'Estás en la categoría más alta de la tabla.') : '';
 
+  $('res-table-card').hidden = false;
   renderDelta($('res-delta'), test, { demo: !!L?.demo });
 
   if (cls) {
@@ -1552,6 +1604,7 @@ function renderResult(test) {
 
   setupReview(L?.rec || []);
   renderGuardar();
+  if (r.dominio && L?.result === r) renderDominio(r);
 }
 
 function setupReview(rec) {
@@ -2150,7 +2203,7 @@ function bind() {
   $('brand').addEventListener('click', () => (S.profile.age && S.profile.sex ? show('hoy') : show('onb')));
   $('btn-onb').addEventListener('click', () => { S.settings.welcomed = true; saveStore(); show('hoy'); });
   for (const b of $('tabs').querySelectorAll('button')) b.addEventListener('click', () => show(b.dataset.tab));
-  $('btn-intro-back').addEventListener('click', () => show('hub'));
+  $('btn-intro-back').addEventListener('click', () => show(S.dominio ? 'arbol' : 'hub'));
   $('btn-live').addEventListener('click', () => { Sensors.requestPermission(); Voice.unlock(); Sound.unlock(); Runner.open(S.test, 'live'); });
   $('btn-demo').addEventListener('click', () => { Voice.unlock(); Sound.unlock(); Runner.open(S.test, 'demo'); });
   for (const id of ['file-record', 'file-pick']) {
@@ -2442,7 +2495,7 @@ function bindCuenta() {
 function boot() {
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
-  conectarArbol({ show, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); }, alCambiar: () => pedirSync() });
+  conectarArbol({ show, probarDominio, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); }, alCambiar: () => pedirSync() });
   conectarValidacion({ S, saveStore, show, hasDemoData, resultText });
   Voice.init();
   bind();
