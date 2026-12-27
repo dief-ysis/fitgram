@@ -77,7 +77,7 @@ pub const NODOS: [Nodo; 45] = [
     fin(n("dom-una-mano", "Dominada a una mano", "traccion", 6, &["dom-arquero"])),
     fin(combo(n("muscle-up", "Muscle up", "traccion", 6, &["dom-explosiva", "fondos-paralelas"]))),
     // Empuje
-    n("fondos-banco", "Fondos en banco", "empuje", 1, &[]),
+    prueba(n("fondos-banco", "Fondos en banco", "empuje", 1, &[]), "benchdip", 10.0, "reps"),
     prueba(n("flex-pared", "Flexión en pared", "empuje", 1, &[]), "wallpush", 15.0, "reps"),
     prueba(n("flex-inclinada", "Flexión inclinada", "empuje", 2, &["flex-pared"]), "inclinepush", 12.0, "reps"),
     n("fondos-paralelas", "Fondos en paralelas", "empuje", 3, &["fondos-banco"]),
@@ -93,7 +93,7 @@ pub const NODOS: [Nodo; 45] = [
     fin(n("flex-parada", "Flexión en parada de manos", "empuje", 6, &["parada-libre"])),
     // Piernas
     prueba(n("sent-asistida", "Sentadilla asistida", "piernas", 1, &[]), "squat", 10.0, "reps"),
-    n("puente-gluteo", "Puente de glúteo", "piernas", 1, &[]),
+    prueba(n("puente-gluteo", "Puente de glúteo", "piernas", 1, &[]), "glutebridge", 30.0, "s"),
     prueba(juego(n("sentadilla", "Sentadilla", "piernas", 2, &["sent-asistida"]), "sentadilla"), "squat", 20.0, "reps"),
     prueba(n("puente-una-pierna", "Puente a una pierna", "piernas", 2, &["puente-gluteo"]), "bridge", 45.0, "s"),
     n("sent-salto", "Sentadilla con salto", "piernas", 3, &["sentadilla"]),

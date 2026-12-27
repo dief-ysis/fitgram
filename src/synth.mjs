@@ -32,6 +32,11 @@ const SYNTH_CONFIG = Object.freeze({
     cam: [0.7, -0.35, 3.4] }),
   // Puente a una pierna visto de lado: hombros en el suelo, rodilla de apoyo a 90°, la otra pierna estirada en línea con el muslo.
   bridge: Object.freeze({ shoulderY: -0.08, collapseDrop: 0.3, cam: [0.4, -0.3, 3.0] }),
+  glutebridge: Object.freeze({ cam: [0.4, -0.3, 3.0] }),
+  // Fondos en banco: manos en un banco de 45 cm detrás, piernas estiradas al frente con los talones en el suelo. La variable
+  // de la línea de tiempo es el ángulo del codo; shallow = 115°, noLockout = 135°, wobble = 138°.
+  benchdip: Object.freeze({ repDur: 2.0, rest: 0.5, top: 172, bottom: 80, shallow: 115, noLockout: 135, wobble: 138,
+    lead: 1, tail: 1, bench: 0.45, legs: 0.8, cam: [0.4, -0.5, 3.0] }),
   // Dominadas: la variable de la línea de tiempo es la subida (0 = colgado, 1 = arriba limpio con el mentón ~5 cm sobre la barra).
   // Barra a 2,3 m, muñeca 8 cm bajo el centro de la barra, medio agarre de 0,26 m (un poco más ancho que los hombros);
   // el brazo es una cadena plana cuyas articulaciones van a distancias laterales fijas (largos 3D exactos). shallow = mentón
@@ -53,7 +58,7 @@ const SYNTH_CONFIG = Object.freeze({
 // squat.bottom = 65°: con la canilla inclinada ~25°, eso es muslos paralelos al suelo (profundidad ACE).
 const C = SYNTH_CONFIG;
 // Pruebas de tiempo sostenido: comparten el plan de la plancha (episodios de cadera caída y colapso).
-const SOSTENIDAS = ['plank', 'sideplank', 'bridge'];
+const SOSTENIDAS = ['plank', 'sideplank', 'bridge', 'glutebridge'];
 const RAD = Math.PI / 180;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -277,8 +282,19 @@ function sidePlankPose(dev, c) {
   return { frontal: true, top, sh, el, wr, hi, kn, an, he: mv(an, back, 0.05), fo: mv(an, u, 0.02), ear, hv: u, fv: perp(u), hand: u };
 }
 
+/** Fondos en banco, de lado: manos fijas en el borde del banco detrás, el codo se dobla hacia atrás. */
+function benchDipPose(elbow) {
+  const g = C.benchdip, wr = { x: 0, y: -g.bench };
+  const sh = { x: 0.04, y: wr.y - dArm(elbow) }, el = ik2(sh, wr, C.arm1, C.arm2, -1);
+  const hi = { x: sh.x + 0.08, y: sh.y + C.torso };
+  const an = { x: hi.x + g.legs, y: -0.08 }, kn = ik2(hi, an, C.thigh, C.shank, -1);
+  const hv = up(5);
+  return { sh, el, wr, hi, kn, an, he: { x: an.x - 0.02, y: -0.02 }, fo: { x: an.x + 0.05, y: -0.17 },
+    ear: mv(sh, hv, C.neck), hv, fv: perp(hv), hand: { x: -1, y: 0 } };
+}
+
 /** Puente a una pierna, de lado; dev = cadera caída (m), c = colapso 0..1. El lado lejano es la pierna levantada. */
-function bridgePose(dev, c) {
+function bridgePose(dev, c, dosPiernas = false) {
   const g = C.bridge, S = { x: 0, y: g.shoulderY }, dist = C.torso + C.thigh;
   const kx = Math.sqrt(dist ** 2 - C.shank ** 2), K = { x: kx, y: g.shoulderY - C.shank }, A = { x: kx, y: g.shoulderY };
   const d = { x: (K.x - S.x) / dist, y: (K.y - S.y) / dist }, nd = { x: -d.y, y: d.x };
@@ -286,7 +302,7 @@ function bridgePose(dev, c) {
   const fan = mv(K, d, C.shank);
   return { sh: S, el: { x: 0.3, y: -0.05 }, wr: { x: 0.3 + C.arm2, y: -0.05 }, hi: H, kn: K, an: A,
     he: { x: A.x - 0.04, y: -0.02 }, fo: { x: A.x + 0.13, y: -0.03 },
-    farPts: { kn: K, an: fan, he: mv(fan, d, 0.05), fo: mv(fan, d, 0.13) },
+    farPts: dosPiernas ? null : { kn: K, an: fan, he: mv(fan, d, 0.05), fo: mv(fan, d, 0.13) },
     ear: { x: -0.2, y: -0.1 }, hv: { x: -1, y: 0 }, fv: perp({ x: -1, y: 0 }), hand: { x: 1, y: 0 } };
 }
 
@@ -485,19 +501,21 @@ function poseAt(plan, t) {
     const c = plan.collapseAt == null ? 0 : smooth((t - plan.collapseAt) / g.collapseDur);
     if (plan.test === 'sideplank') return sidePlankPose(dev, c);
     if (plan.test === 'bridge') return bridgePose(dev, c);
+    if (plan.test === 'glutebridge') return bridgePose(dev, c, true);
     return plankPose(dev, c, g.breath * Math.sin(2 * Math.PI * t / g.breathPeriod));
   }
   const r = repState(plan, t);
   const v = r.seg ? lerp(r.f < 0.5 ? r.top : r.seg.topEnd, r.seg.bottom, r.s) : r.top;     // ángulo del codo (flexión) o de la rodilla (sentadilla)
   if (['pullup', 'dip', 'hang'].includes(plan.test)) return barPose(plan, t, v, r);         // subida (dominada) o codo (fondo)
   const dev = r.seg ? r.seg.dev * smooth(Math.min(1, 2 * Math.sin(Math.PI * r.f))) : 0;
+  if (plan.test === 'benchdip') return benchDipPose(v);
   if (plan.test === 'wallpush') return pushupPose('wall', v, dev);
   if (plan.test === 'inclinepush') return pushupPose('incline', v, dev);
   return plan.test === 'pushup' ? pushupPose(plan.variant, v, dev) : squatPose(v);
 }
 
 function resolve(test, opts = {}) {
-  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang', 'wallpush', 'inclinepush'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
+  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang', 'wallpush', 'inclinepush', 'glutebridge', 'benchdip'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
   return { ...opts, fps: opts.fps ?? C.fps, noise: opts.noise ?? C.noise, seed: opts.seed ?? C.seed, aspect: opts.aspect ?? C.aspect,
     facing: opts.facing ?? 'right', variant: opts.variant ?? (opts.sex === 'F' ? 'knees' : 'toes'),
     cameraRoll: opts.cameraRoll ?? 0, cameraPitch: opts.cameraPitch ?? 0 };

@@ -118,3 +118,26 @@ test('flexión en pared: una flexión en el suelo no pasa como flexión en pared
   for (const f of s.frames.slice(0, 15)) r = a.check(toJoints(f));
   assert.equal(r.ok, false);
 });
+
+test('fondos en banco: cuenta como el pronóstico, con repeticiones buenas y malas', () => {
+  for (const o of [{ reps: 12 }, { reps: 10, invalidAt: [3, 4], kind: 'shallow' }, { reps: 10, invalidAt: [6], kind: 'no_lockout' }]) {
+    const { st, meta } = contar('benchdip', o);
+    assert.equal(st.value, meta.expectedValid, JSON.stringify(o));
+    assert.equal(st.invalid, meta.expectedInvalid, JSON.stringify(o));
+  }
+});
+
+test('fondos en banco: de pie no parte', () => {
+  const s = synthSession('squat', { reps: 1, seed: 1 });
+  const a = createAnalyzer('benchdip');
+  let r;
+  for (const f of s.frames.slice(0, 20)) r = a.check(toJoints(f));
+  assert.equal(r.ok, false);
+});
+
+test('puente de glúteo: sostenido cuenta todo el tiempo y la cadera que cae lo termina', () => {
+  assert.ok(Math.abs(correr('glutebridge', { seconds: 30 }).value - 30) <= 1);
+  const st = correr('glutebridge', { seconds: 40, collapseAt: 15 });
+  assert.equal(st.endReason, 'position_lost');
+  assert.ok(st.value >= 14.5 && st.value <= 17, st.value);
+});
