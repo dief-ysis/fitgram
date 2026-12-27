@@ -36,10 +36,20 @@ pub struct Nodo {
     pub final_: bool,
     pub juego: Option<&'static str>,
     pub meta: &'static str,
+    /// Prueba con la cámara que demuestra que se domina (si la app ya sabe medir el ejercicio).
+    pub prueba: Option<Prueba>,
+}
+
+/// Una sesión que tiene que llegar a `meta` (repeticiones válidas o segundos) con el analizador `test`.
+#[derive(Clone, Copy)]
+pub struct Prueba {
+    pub test: &'static str,
+    pub meta: f64,
+    pub unidad: &'static str,
 }
 
 const fn n(id: &'static str, nombre: &'static str, rama: &'static str, nivel: u8, req: &'static [&'static str]) -> Nodo {
-    Nodo { id, nombre, rama, nivel, req, combo: false, final_: false, juego: None, meta: "" }
+    Nodo { id, nombre, rama, nivel, req, combo: false, final_: false, juego: None, meta: "", prueba: None }
 }
 const fn fin(x: Nodo) -> Nodo {
     Nodo { final_: true, ..x }
@@ -49,6 +59,10 @@ const fn combo(x: Nodo) -> Nodo {
 }
 const fn juego(x: Nodo, j: &'static str) -> Nodo {
     Nodo { juego: Some(j), ..x }
+}
+/// ⚖️ Las metas son PROVISORIAS (26-dic-2026): las define José. Están todas aquí para cambiarlas en un solo lugar.
+const fn prueba(x: Nodo, test: &'static str, meta: f64, unidad: &'static str) -> Nodo {
+    Nodo { prueba: Some(Prueba { test, meta, unidad }), ..x }
 }
 
 pub const NODOS: [Nodo; 45] = [
@@ -67,7 +81,7 @@ pub const NODOS: [Nodo; 45] = [
     n("flex-pared", "Flexión en pared", "empuje", 1, &[]),
     n("flex-inclinada", "Flexión inclinada", "empuje", 2, &["flex-pared"]),
     n("fondos-paralelas", "Fondos en paralelas", "empuje", 3, &["fondos-banco"]),
-    juego(n("flexion", "Flexión de brazos", "empuje", 3, &["flex-inclinada"]), "flexion"),
+    prueba(juego(n("flexion", "Flexión de brazos", "empuje", 3, &["flex-inclinada"]), "flexion"), "pushup", 10.0, "reps"),
     n("pike", "Pike push-up", "empuje", 3, &["flex-inclinada"]),
     n("flex-aplauso", "Flexión con aplauso", "empuje", 4, &["flexion"]),
     n("flex-diamante", "Flexión diamante", "empuje", 4, &["flexion"]),
@@ -78,9 +92,9 @@ pub const NODOS: [Nodo; 45] = [
     fin(n("flex-una-mano", "Flexión a una mano", "empuje", 6, &["flex-arquero"])),
     fin(n("flex-parada", "Flexión en parada de manos", "empuje", 6, &["parada-libre"])),
     // Piernas
-    n("sent-asistida", "Sentadilla asistida", "piernas", 1, &[]),
+    prueba(n("sent-asistida", "Sentadilla asistida", "piernas", 1, &[]), "squat", 10.0, "reps"),
     n("puente-gluteo", "Puente de glúteo", "piernas", 1, &[]),
-    juego(n("sentadilla", "Sentadilla", "piernas", 2, &["sent-asistida"]), "sentadilla"),
+    prueba(juego(n("sentadilla", "Sentadilla", "piernas", 2, &["sent-asistida"]), "sentadilla"), "squat", 20.0, "reps"),
     n("puente-una-pierna", "Puente a una pierna", "piernas", 2, &["puente-gluteo"]),
     n("sent-salto", "Sentadilla con salto", "piernas", 3, &["sentadilla"]),
     n("zancada", "Zancada", "piernas", 3, &["sentadilla"]),
@@ -91,7 +105,7 @@ pub const NODOS: [Nodo; 45] = [
     n("nordico", "Curl nórdico", "piernas", 5, &["nordico-negativo"]),
     fin(n("pistol", "Pistol squat", "piernas", 6, &["pistol-asistido"])),
     // Core
-    n("plancha", "Plancha", "core", 1, &[]),
+    prueba(n("plancha", "Plancha", "core", 1, &[]), "plank", 30.0, "s"),
     n("hollow", "Hollow hold", "core", 2, &["plancha"]),
     n("plancha-lateral", "Plancha lateral", "core", 2, &["plancha"]),
     n("elev-piernas", "Elevación de piernas", "core", 3, &["hollow"]),
@@ -171,7 +185,8 @@ pub fn alternar(id: &str, d: &HashSet<String>) -> Result<HashSet<String>, String
 
 fn nodo_json(x: &Nodo) -> Value {
     json!({ "id": x.id, "nombre": x.nombre, "rama": x.rama, "nivel": x.nivel, "req": x.req,
-        "combo": x.combo, "final": x.final_, "juego": x.juego, "meta": x.meta })
+        "combo": x.combo, "final": x.final_, "juego": x.juego, "meta": x.meta,
+        "prueba": x.prueba.map(|p| json!({ "test": p.test, "meta": p.meta, "unidad": p.unidad })) })
 }
 
 /// Los datos fijos del árbol, para que la pantalla los dibuje.
