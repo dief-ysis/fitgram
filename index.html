@@ -878,7 +878,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
 const __mods = {};
 // ---- núcleo en Rust ----
 try {
-  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=a0f9a7fbcee3');
+  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=21d1c2bcc78c');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   globalThis.__NUCLEO = await WebAssembly.compile(await r.arrayBuffer());
 } catch (e) {

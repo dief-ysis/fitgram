@@ -80,7 +80,7 @@ pub const NODOS: [Nodo; 45] = [
     prueba(n("fondos-banco", "Fondos en banco", "empuje", 1, &[]), "benchdip", 10.0, "reps"),
     prueba(n("flex-pared", "Flexión en pared", "empuje", 1, &[]), "wallpush", 15.0, "reps"),
     prueba(n("flex-inclinada", "Flexión inclinada", "empuje", 2, &["flex-pared"]), "inclinepush", 12.0, "reps"),
-    n("fondos-paralelas", "Fondos en paralelas", "empuje", 3, &["fondos-banco"]),
+    prueba(n("fondos-paralelas", "Fondos en paralelas", "empuje", 3, &["fondos-banco"]), "dip", 13.0, "reps"),
     prueba(juego(n("flexion", "Flexión de brazos", "empuje", 3, &["flex-inclinada"]), "flexion"), "pushup", 10.0, "reps"),
     n("pike", "Pike push-up", "empuje", 3, &["flex-inclinada"]),
     n("flex-aplauso", "Flexión con aplauso", "empuje", 4, &["flexion"]),
