@@ -14,8 +14,14 @@ El código nuevo va en cuatro carpetas de `src/`, de adentro hacia afuera. Cada 
 | `infra/` | Adaptadores: `almacen.mjs` (localStorage), `servidor.mjs` (fetch) | `dominio/`, `infra/` | `aplicacion/`, `ui/` |
 | `ui/` | Pantallas: lo único que toca el DOM | todo | — |
 
-`app.mjs` es la raíz: arma los casos de uso con los adaptadores reales (`crearEstado(crearAlmacen(), …)`) y se los
-pasa a cada pantalla con su `conectar…({ … })`. Así los casos de uso se prueban en Node con `almacenEnMemoria()` y un
+`ui/contexto.mjs` es la raíz de composición: arma los casos de uso con los adaptadores reales
+(`crearEstado(crearAlmacen(), …)`) una sola vez, y las pantallas importan de ahí `S`, `Est` y `Cuenta`.
+`ui/navegacion.mjs` cambia de pantalla; cada pantalla registra con `alMostrar(nombre, dibujar)` qué hacer al abrirse,
+así navegación no depende de las pantallas (no hay ciclos: el bundle no los admite). `app.mjs` queda para el arranque,
+los ajustes, el modo stand, el ensayo y el trabajo sin conexión.
+
+Ojo con el bundle: un `let` exportado se copia al importarlo y no sigue sus cambios. Exporta una función que lo lea
+(ej. `grabarRevision` en `ui/resultado-pantalla.mjs`). Así los casos de uso se prueban en Node con `almacenEnMemoria()` y un
 `fetch` falso, sin navegador (`test/estado-cuenta.test.mjs`).
 
 Los módulos que siguen sueltos en `src/` todavía no tienen capa y se van moviendo de a uno. Los que ya son lógica pura

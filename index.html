@@ -1006,261 +1006,6 @@ function crearObjeto(tipo, opciones = {}) {
 
 return { llamar, crearObjeto };
 })();
-// ---- dominio/nube.mjs ----
-__mods["dominio/nube"] = (() => {
-/* ====================================================================
-   FitGram — reglas para combinar el avance del teléfono con el del servidor.
-   Viven en el núcleo en Rust (nucleo/src/nube.rs); esto es la puerta en JS.
-   ==================================================================== */
-
-const { llamar } = __mods["nucleo"];
-
-/** Junta dos historiales: une las series de cada prueba sin repetir resultados de la misma fecha. */
-const juntarHistorial = (a, b, order) => llamar('nube.juntarHistorial', a ?? null, b ?? null, order);
-
-/**
- * Combina lo del teléfono con lo del servidor. El historial se une menos lo borrado; el árbol viene del lado que
- * lo cambió último; del perfil manda el del teléfono si tiene datos.
- */
-const combinar = (local, remoto, order) => llamar('nube.combinar', { ...local, arbol: local?.arbol ? [...local.arbol] : [] }, remoto ?? null, order);
-
-return { combinar, juntarHistorial };
-})();
-// ---- aplicacion/cuenta.mjs ----
-__mods["aplicacion/cuenta"] = (() => {
-/* ====================================================================
-   FitGram — cuenta y sincronización con el backend en Go (opcional).
-
-   Caso de uso: recibe el `almacen` (dónde se guarda la sesión) y
-   `crearCliente` (cómo se habla con el servidor). La app sigue funcionando sin
-   cuenta y sin internet. El servidor guarda un documento por persona con un
-   número de versión; si otro dispositivo guardó antes responde 409, y aquí se
-   combinan los dos sin perder nada (dominio/nube.mjs).
-   ==================================================================== */
-
-const { combinar } = __mods["dominio/nube"];
-
-const CLAVE_CUENTA = 'fitgram-cuenta-v1';
-/** El servidor de FitGram (en casa de David, publicado con Tailscale Funnel). */
-const SERVIDOR = 'https://fitgram-server.tail913f2e.ts.net';
-
-/**
- * Baja lo del servidor, lo combina con lo local y sube el resultado.
- * Si otro dispositivo guardó entremedio (409), combina otra vez con lo último y reintenta una vez.
- * @returns {Promise<{ok:boolean, datos?:object, version?:number, error?:string, status?:number}>}
- */
-async function sincronizar(cliente, token, local, order) {
-  const r = await cliente.leer(token);
-  if (!r.ok) return { ok: false, status: r.status, error: r.data.error || 'No se pudo leer tu avance.' };
-  let version = Number(r.data.version) || 0;
-  let datos = combinar(local, r.data.datos, order);
-  for (let intento = 0; intento < 2; intento++) {
-    const g = await cliente.guardar(token, version, datos);
-    if (g.ok) return { ok: true, datos, version: Number(g.data.version) };
-    if (g.status !== 409) return { ok: false, status: g.status, error: g.data.error || 'No se pudo guardar tu avance.' };
-    const actual = g.data.actual || {};
-    version = Number(actual.version) || 0;
-    datos = combinar(datos, actual.datos, order);
-  }
-  return { ok: false, status: 409, error: 'Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.' };
-}
-
-function crearCuenta(almacen, crearCliente) {
-  const leer = () => almacen.leer(CLAVE_CUENTA, {}) || {};
-  const guardar = (c) => almacen.escribir(CLAVE_CUENTA, c);
-
-  /** Crea la cuenta o entra a una que existe; si sale bien, deja la sesión guardada. */
-  async function entrar({ servidor, apodo, clave, crear }) {
-    if (!/^https?:\/\//.test(servidor)) return { ok: false, error: 'Escribe la dirección del servidor (https://…).' };
-    const cli = crearCliente(servidor);
-    const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
-    if (!r.ok) return { ok: false, error: r.data.error || 'No se pudo.' };
-    guardar({ servidor, apodo, token: r.data.token });
-    return { ok: true };
-  }
-
-  /** Cierra la sesión en el teléfono (y en el servidor si responde: si no, el token vence solo). */
-  function salir() {
-    const c = leer();
-    if (c.token) crearCliente(c.servidor).salir(c.token);
-    guardar({ servidor: c.servidor });
-  }
-
-  /** Borra la cuenta y todo lo suyo en el servidor. Lo del teléfono se queda. */
-  async function borrar() {
-    const c = leer();
-    if (!c.token) return { ok: false, error: 'No hay sesión iniciada.' };
-    const r = await crearCliente(c.servidor).borrarCuenta(c.token);
-    if (!r.ok && r.status !== 401) return { ok: false, error: r.data.error || 'No se pudo borrar la cuenta. Intenta de nuevo.' };
-    guardar({ servidor: c.servidor });
-    return { ok: true };
-  }
-
-  /** Sincroniza `local`. Si la sesión venció (401), la olvida. */
-  async function sincronizarAhora(local, order) {
-    const c = leer();
-    if (!c.token || !c.servidor) return { ok: false, sinSesion: true };
-    const r = await sincronizar(crearCliente(c.servidor), c.token, local, order);
-    if (!r.ok && r.status === 401) { delete c.token; guardar(c); }
-    if (r.ok) guardar({ ...c, sincronizado: Date.now() });
-    return r;
-  }
-
-  /** Cambia el servidor sin tocar la sesión. */
-  const usarServidor = (servidor) => guardar({ ...leer(), servidor });
-
-  return { leer, usarServidor, entrar, salir, borrar, sincronizar: sincronizarAhora };
-}
-
-return { crearCuenta, sincronizar, SERVIDOR, CLAVE_CUENTA };
-})();
-// ---- history.mjs ----
-__mods["history"] = (() => {
-/* ====================================================================
-   FitGram v0 — historial de evaluaciones.
-
-   El resto de la app guardaba un solo resultado por prueba y lo
-   sobreescribia al repetirla, asi que no habia con que comparar. Aqui vive
-   la serie: cada prueba es una lista de resultados ordenada por fecha.
-
-   La logica vive en el nucleo en Rust (nucleo/src/historial.rs). Aqui
-   queda la misma API de siempre; solo toCSV calcula en JS las descripciones,
-   porque recibe una funcion.
-
-   Vocabulario:
-     resultado  una corrida guardada: { value, date, invalid, profile, ... }
-     serie      todos los resultados de una prueba, del mas viejo al mas nuevo
-     historial  { pushup: serie, squat: serie, plank: serie }
-     vuelta     la n-esima vez que se hace cada prueba; la vuelta 1 es la
-                primera evaluacion completa, la 2 la de las 4 semanas siguientes
-   ==================================================================== */
-
-const { llamar } = __mods["nucleo"];
-
-const { MAX_PER_TEST, CYCLE_DAYS } = llamar('historial.constantes');
-const h = (f) => (...args) => llamar(`historial.${f}`, ...args.map((a) => a ?? null));
-
-const emptyHistory = h('emptyHistory');
-/** Normaliza: descarta inválidos, ordena por fecha, corta en el tope y deja el log solo en la última entrada. */
-const trim = h('trim');
-const latestOf = h('latestOf');
-/** El ultimo resultado de cada prueba, con la forma que el resto de la app ya espera. */
-const latestMap = h('latestMap');
-/** Lee lo guardado en el telefono, venga de la version con serie o de la que guardaba un solo resultado. */
-const migrateStore = h('migrateStore');
-/** Agrega un resultado sin tocar el historial que recibe. */
-const pushResult = h('pushResult');
-const bestOf = h('bestOf');
-/** Lo que cambio entre la ultima medicion y la anterior; null la primera vez. */
-const deltaOf = h('deltaOf');
-/** Por qué dos mediciones no se pueden comparar ('protocolo' | 'reglas'), o null. */
-const noComparable = h('noComparable');
-/** Las evaluaciones agrupadas: la vuelta n toma la n-esima medicion de cada prueba. */
-const roundsOf = h('roundsOf');
-/** Cuanto falta (o hace cuanto se paso) para la siguiente evaluacion. */
-const dueInfo = (history, order, now = new Date()) => llamar('historial.dueInfo', history ?? null, order, now.getTime());
-/** Una linea en castellano con el cambio. Sin adjetivos: el numero y los dias. */
-const deltaText = h('deltaText');
-/** Puntos para el grafico de una prueba: x repartido parejo, y segun el valor. */
-const sparkPoints = h('sparkPoints');
-/** Quita una medición (por prueba y fecha exacta). Devuelve un historial nuevo. */
-const removeResult = h('removeResult');
-
-/**
- * El historial personal en CSV (separador ;, coma decimal: Excel en Chile).
- * `describe(test, r)` entrega { categoria, tabla, banda, unidad } (lo pone la app,
- * que es la que sabe clasificar).
- */
-function toCSV(history, order, describe = () => ({})) {
-  const desc = {};
-  for (const t of order) desc[t] = (history?.[t] || []).map((r) => describe(t, r) || {});
-  return llamar('historial.toCSV', history ?? null, order, desc);
-}
-
-return { removeResult, toCSV, noComparable, MAX_PER_TEST, CYCLE_DAYS, emptyHistory, trim, latestOf, latestMap,
-  migrateStore, pushResult, bestOf, deltaOf, roundsOf, dueInfo, deltaText, sparkPoints };
-})();
-// ---- aplicacion/estado.mjs ----
-__mods["aplicacion/estado"] = (() => {
-/* ====================================================================
-   FitGram — el estado de la app y su guardado en el teléfono.
-
-   Caso de uso: no toca localStorage directamente, recibe un `almacen`
-   (infra/almacen.mjs). Guarda tres cosas, cada una en su clave:
-     datos     perfil, historial, ajustes y mediciones borradas ('fitgram.v0')
-     árbol     ejercicios dominados y cuándo cambió (para sincronizar)
-   En modo stand (S.stand) no se escriben los datos: el teléfono es prestado.
-   ==================================================================== */
-
-const Hist = __mods["history"];
-
-const CLAVES = Object.freeze({ datos: 'fitgram.v0', arbol: 'fitgram-arbol-v1', arbolEn: 'fitgram-arbol-en' });
-
-const AJUSTES_DE_FABRICA = Object.freeze({ voice: true, angles: true, model: 'auto', facing: 'user', show3d: true, valid: false,
-  tiltCorrection: true, grabarVideo: false, mostrarJuego: true, silueta: true });
-
-/**
- * @param almacen  { leer, escribir, borrar } (infra/almacen.mjs)
- * @param pruebas  las pruebas del historial (pruebas.mjs: TODAS)
- */
-function crearEstado(almacen, pruebas) {
-  const guardado = almacen.leer(CLAVES.datos, {}) || {};
-  const migrado = Hist.migrateStore(guardado, pruebas);
-  const S = {
-    profile: guardado.profile || { age: null, sex: null },
-    // `history` es la fuente: la serie completa de cada prueba.
-    // `results` es solo el ultimo de cada serie, porque las pantallas ya lo usan asi.
-    history: migrado.history,
-    results: migrado.results,
-    settings: Object.assign({}, AJUSTES_DE_FABRICA, guardado.settings || {}),
-    borrados: guardado.borrados || [], // mediciones borradas («prueba|fecha»), para que la sincronización no las traiga de vuelta
-    valid: [], // mediciones del modo validación: las carga su pantalla, en su propia llave
-    screen: null,
-    stand: false, // modo stand: efímero, no toca el almacenamiento
-    test: null,
-    last: null, // última prueba terminada, para la pantalla de resultado
-  };
-
-  function guardar() {
-    if (S.stand) return; // modo stand: no se escribe nada en este teléfono
-    almacen.escribir(CLAVES.datos, { profile: S.profile, results: S.results, history: S.history, settings: S.settings, borrados: S.borrados });
-  }
-
-  const arbol = {
-    leer: () => new Set(almacen.leer(CLAVES.arbol, [])),
-    /** Cuándo cambió el árbol (ms): al sincronizar gana el lado que lo cambió último. */
-    en: () => Number(almacen.leer(CLAVES.arbolEn, 0)) || 0,
-    guardar(dominados, en = Date.now()) {
-      almacen.escribir(CLAVES.arbol, [...dominados]);
-      almacen.escribir(CLAVES.arbolEn, en);
-    },
-  };
-
-  /** «Borrar todos mis datos»: perfil, historial, ajustes (vuelven a los de fábrica) y árbol. */
-  function borrarTodo(orden) {
-    almacen.borrar(CLAVES.datos, CLAVES.arbol, CLAVES.arbolEn);
-    Object.assign(S, { profile: { age: null, sex: null }, results: {}, history: Hist.emptyHistory(orden), last: null, borrados: [],
-      settings: Object.assign({}, AJUSTES_DE_FABRICA) });
-  }
-
-  /** Lo que se sube al servidor. */
-  const paraSincronizar = () => ({ profile: S.profile, history: S.history, arbol: [...arbol.leer()], arbolEn: arbol.en(), borrados: S.borrados });
-
-  /** Aplica lo que volvió del servidor ya combinado. */
-  function aplicarSincronizado(datos, pruebasTodas) {
-    S.profile = datos.profile;
-    S.history = datos.history;
-    S.results = Hist.latestMap(S.history, pruebasTodas);
-    S.borrados = datos.borrados;
-    arbol.guardar(new Set(datos.arbol), datos.arbolEn);
-    guardar();
-  }
-
-  return { S, guardar, arbol, borrarTodo, paraSincronizar, aplicarSincronizado };
-}
-
-return { crearEstado, CLAVES, AJUSTES_DE_FABRICA };
-})();
 // ---- arbol.mjs ----
 __mods["arbol"] = (() => {
 /* ====================================================================
@@ -1427,95 +1172,6 @@ const Arbol = {
 };
 
 return { Arbol, conectarArbol };
-})();
-// ---- calidad.mjs ----
-__mods["calidad"] = (() => {
-/* ====================================================================
-   FitGram — ¿se puede confiar en esta medición?
-
-   La app contaba repeticiones con la misma seguridad daba igual lo que
-   estuviera viendo. Midiendo el barrido sintético se ve que el conteo no se
-   degrada despacio: aguanta sin despeinarse hasta cierto nivel de ruido en los
-   puntos del cuerpo y después se cae entero. Con ruido alto llega a contar
-   CERO repeticiones de trece, sin decir nada.
-
-   Lo que no lo rompe: los cuadros por segundo. El mismo barrido a 30 y a 6 fps
-   da el mismo conteo. El problema es el temblor de los puntos, no la cadencia.
-
-   El temblor se mide con la segunda diferencia de los puntos clave: un
-   movimiento rápido pero limpio tiene primera diferencia grande y segunda
-   chica, mientras que el ruido invierte la dirección cuadro a cuadro y dispara
-   la segunda. Por eso la medida sale casi igual a 30 que a 15 fps: mide ruido,
-   no velocidad. Se toma la mediana de la ventana para que un cuadro perdido no
-   la dispare.
-
-   Los umbrales salen de ese barrido sintético y por eso son PROVISORIOS: el
-   generador mete ruido independiente en cada punto y cada cuadro, y el ruido
-   de MediaPipe real está correlacionado. El estudio de validación los va a
-   calibrar solo, porque cada medición queda guardada con su temblor.
-
-   Las constantes, los textos y el cálculo viven en el núcleo en Rust
-   (nucleo/src/calidad.rs). El temblor de cada cuadro pasa en binario.
-   ==================================================================== */
-
-const { llamar, crearObjeto } = __mods["nucleo"];
-
-const K = llamar('calidad.constantes');
-const congelar = (o) => Object.freeze(o);
-
-/** Los puntos que usan las tres pruebas: hombros, codos, muñecas, caderas, rodillas, tobillos. */
-const CLAVE = congelar(K.CLAVE);
-/** Umbrales provisorios, del barrido sintético. Se avisa antes de que el conteo empiece a perder. */
-const UMBRAL = congelar(K.UMBRAL);
-/** Cuántos cuadros hacen falta antes de decir algo. */
-const MIN_MUESTRAS = K.MIN_MUESTRAS;
-/** Lo que se dice sobre la imagen (cartel grande, hasta MAX_MENSAJE caracteres). Solo el nivel 'malo'. */
-const MENSAJE = congelar(K.MENSAJE);
-const MAX_MENSAJE = K.MAX_MENSAJE;
-/** Lo que se dice en el resultado, donde hay espacio para explicar. */
-const RESULTADO = congelar(K.RESULTADO);
-/** Segundos sin ver a partir de los cuales conviene decirlo. */
-const SIN_VER_MIN = K.SIN_VER_MIN;
-
-const nan = (x) => (x == null ? NaN : x);
-
-/** Qué decir sobre el tiempo en que la app no estuvo mirando (o null si fue poco). */
-const sinVerTexto = (test, segundos, termino = null) => llamar('calidad.sinVerTexto', test ?? null, Number.isFinite(segundos) ? segundos : null, termino ?? null);
-const nivelDe = (temblor) => llamar('calidad.nivelDe', Number.isFinite(temblor) ? temblor : null);
-/** El temblor de un cuadro, dados los dos anteriores. NaN si falta algún punto. */
-const temblorCuadro = (a, b, c) => nan(llamar('calidad.temblorCuadro', a ?? null, b ?? null, c ?? null));
-const mediana = (xs) => nan(llamar('calidad.mediana', xs));
-
-/**
- * Sigue el temblor a lo largo de una corrida. `ventana` son los cuadros recientes
- * que miran `nivel()` y `temblor()`; aparte se guarda toda la corrida para el resultado.
- */
-function createJitterTracker({ ventana = 90 } = {}) {
-  const o = crearObjeto('calidad.temblor', { ventana });
-  return {
-    reset() { o.llamar('reset'); },
-    /** `lm` son los puntos SIN suavizar: suavizados ya no tienen el temblor que se busca. */
-    push(lm) {
-      if (!Array.isArray(lm)) return;
-      const b = o.bufer(1 + 2 * lm.length);
-      b[0] = lm.length;
-      for (let i = 0; i < lm.length; i++) {
-        const p = lm[i];
-        b[1 + 2 * i] = p ? +p.x : NaN;
-        b[2 + 2 * i] = p ? +p.y : NaN;
-      }
-      o.cuadro(1 + 2 * lm.length);
-    },
-    /** Temblor de los cuadros recientes, para avisar en vivo. */
-    temblor() { return nan(o.llamar('temblor')); },
-    nivel() { return o.llamar('nivel'); },
-    /** Resumen de toda la corrida, para guardar con el resultado. */
-    resumen() { return o.llamar('resumen'); },
-    soltar() { o.soltar(); },
-  };
-}
-
-return { CLAVE, UMBRAL, MIN_MUESTRAS, MENSAJE, MAX_MENSAJE, RESULTADO, SIN_VER_MIN, sinVerTexto, nivelDe, temblorCuadro, createJitterTracker, mediana };
 })();
 // ---- camara.mjs ----
 __mods["camara"] = (() => {
@@ -1785,80 +1441,71 @@ c.onwheel=e=>{e.preventDefault();zoom=Math.min(4,Math.max(0.4,zoom*Math.exp(-e.d
 
 return { ESQUELETO_SCHEMA, esqueletoParaCompartir, visor3dHtml, FORMATOS_VIDEO, elegirFormatoVideo, nombreArchivo };
 })();
-// ---- infra/almacen.mjs ----
-__mods["infra/almacen"] = (() => {
+// ---- history.mjs ----
+__mods["history"] = (() => {
 /* ====================================================================
-   FitGram — almacenamiento en el teléfono (adaptador de localStorage).
+   FitGram v0 — historial de evaluaciones.
 
-   La única puerta a localStorage para las capas de adentro: ellas reciben
-   este objeto y no saben dónde se guarda. Todo se guarda como JSON. Si el
-   almacenamiento falla (memoria llena, navegación privada), leer devuelve el
-   valor por defecto y escribir devuelve false, sin lanzar.
+   El resto de la app guardaba un solo resultado por prueba y lo
+   sobreescribia al repetirla, asi que no habia con que comparar. Aqui vive
+   la serie: cada prueba es una lista de resultados ordenada por fecha.
+
+   La logica vive en el nucleo en Rust (nucleo/src/historial.rs). Aqui
+   queda la misma API de siempre; solo toCSV calcula en JS las descripciones,
+   porque recibe una funcion.
+
+   Vocabulario:
+     resultado  una corrida guardada: { value, date, invalid, profile, ... }
+     serie      todos los resultados de una prueba, del mas viejo al mas nuevo
+     historial  { pushup: serie, squat: serie, plank: serie }
+     vuelta     la n-esima vez que se hace cada prueba; la vuelta 1 es la
+                primera evaluacion completa, la 2 la de las 4 semanas siguientes
    ==================================================================== */
 
-/** @param {Storage} [ls] el almacenamiento real; en las pruebas, uno falso en memoria. */
-function crearAlmacen(ls = globalThis.localStorage) {
-  return {
-    leer(clave, defecto) {
-      try {
-        const t = ls.getItem(clave);
-        return t == null ? defecto : JSON.parse(t);
-      } catch { return defecto; }
-    },
-    escribir(clave, valor) {
-      try { ls.setItem(clave, JSON.stringify(valor)); return true; } catch { return false; }
-    },
-    borrar(...claves) {
-      for (const k of claves) { try { ls.removeItem(k); } catch { /* sin almacenamiento */ } }
-    },
-  };
+const { llamar } = __mods["nucleo"];
+
+const { MAX_PER_TEST, CYCLE_DAYS } = llamar('historial.constantes');
+const h = (f) => (...args) => llamar(`historial.${f}`, ...args.map((a) => a ?? null));
+
+const emptyHistory = h('emptyHistory');
+/** Normaliza: descarta inválidos, ordena por fecha, corta en el tope y deja el log solo en la última entrada. */
+const trim = h('trim');
+const latestOf = h('latestOf');
+/** El ultimo resultado de cada prueba, con la forma que el resto de la app ya espera. */
+const latestMap = h('latestMap');
+/** Lee lo guardado en el telefono, venga de la version con serie o de la que guardaba un solo resultado. */
+const migrateStore = h('migrateStore');
+/** Agrega un resultado sin tocar el historial que recibe. */
+const pushResult = h('pushResult');
+const bestOf = h('bestOf');
+/** Lo que cambio entre la ultima medicion y la anterior; null la primera vez. */
+const deltaOf = h('deltaOf');
+/** Por qué dos mediciones no se pueden comparar ('protocolo' | 'reglas'), o null. */
+const noComparable = h('noComparable');
+/** Las evaluaciones agrupadas: la vuelta n toma la n-esima medicion de cada prueba. */
+const roundsOf = h('roundsOf');
+/** Cuanto falta (o hace cuanto se paso) para la siguiente evaluacion. */
+const dueInfo = (history, order, now = new Date()) => llamar('historial.dueInfo', history ?? null, order, now.getTime());
+/** Una linea en castellano con el cambio. Sin adjetivos: el numero y los dias. */
+const deltaText = h('deltaText');
+/** Puntos para el grafico de una prueba: x repartido parejo, y segun el valor. */
+const sparkPoints = h('sparkPoints');
+/** Quita una medición (por prueba y fecha exacta). Devuelve un historial nuevo. */
+const removeResult = h('removeResult');
+
+/**
+ * El historial personal en CSV (separador ;, coma decimal: Excel en Chile).
+ * `describe(test, r)` entrega { categoria, tabla, banda, unidad } (lo pone la app,
+ * que es la que sabe clasificar).
+ */
+function toCSV(history, order, describe = () => ({})) {
+  const desc = {};
+  for (const t of order) desc[t] = (history?.[t] || []).map((r) => describe(t, r) || {});
+  return llamar('historial.toCSV', history ?? null, order, desc);
 }
 
-/** Almacén en memoria, para las pruebas y para lo que no debe tocar el teléfono. */
-function almacenEnMemoria(inicial = {}) {
-  const m = new Map(Object.entries(inicial));
-  return crearAlmacen({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
-}
-
-return { crearAlmacen, almacenEnMemoria };
-})();
-// ---- infra/servidor.mjs ----
-__mods["infra/servidor"] = (() => {
-/* ====================================================================
-   FitGram — cliente HTTP del backend en Go (adaptador de fetch).
-
-   Nunca lanza: un error de red vuelve como { ok: false, status: 0 }. Recibe
-   `fetch` por parámetro para probarlo sin red.
-   ==================================================================== */
-
-/** `base` es la URL del servidor, sin la barra final. */
-function crearCliente(base, fetchFn = (...a) => fetch(...a)) {
-  const url = String(base || '').replace(/\/+$/, '');
-  async function pedir(metodo, ruta, token, cuerpo) {
-    const headers = {};
-    if (cuerpo !== undefined) headers['Content-Type'] = 'application/json';
-    if (token) headers.Authorization = `Bearer ${token}`;
-    let res;
-    try {
-      res = await fetchFn(url + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
-    } catch {
-      return { ok: false, status: 0, data: { error: 'No se pudo conectar con el servidor.' } };
-    }
-    let data = null;
-    try { data = await res.json(); } catch { /* sin cuerpo */ }
-    return { ok: res.ok, status: res.status, data: data || {} };
-  }
-  return {
-    registro: (apodo, clave) => pedir('POST', '/api/registro', null, { apodo, clave }),
-    sesion: (apodo, clave) => pedir('POST', '/api/sesion', null, { apodo, clave }),
-    salir: (token) => pedir('DELETE', '/api/sesion', token),
-    leer: (token) => pedir('GET', '/api/avance', token),
-    guardar: (token, version, datos) => pedir('PUT', '/api/avance', token, { version, datos }),
-    borrarCuenta: (token) => pedir('DELETE', '/api/cuenta', token),
-  };
-}
-
-return { crearCliente };
+return { removeResult, toCSV, noComparable, MAX_PER_TEST, CYCLE_DAYS, emptyHistory, trim, latestOf, latestMap,
+  migrateStore, pushResult, bestOf, deltaOf, roundsOf, dueInfo, deltaText, sparkPoints };
 })();
 // ---- game.mjs ----
 __mods["game"] = (() => {
@@ -4175,63 +3822,6 @@ function mediana(xs) {
 
 return { Game, conectarJuego, diasJugados };
 })();
-// ---- norms.mjs ----
-__mods["norms"] = (() => {
-// FitGram v0 — baremos y clasificación para edades de 18 a 30 años (ampliado desde 18–21 con fitgram-v1 de José).
-// Push-ups: CSEP/ACSM · Squats: ACE (Mackenzie 2005) · Plank: Strand et al. (2014).
-// Cada tabla vale solo con su propio protocolo (ver NORMS[test].protocol).
-//
-// Las tablas están en nucleo/src/baremos.json y la clasificación en nucleo/src/baremos.rs
-// (núcleo en Rust). ⚖️ Cambiar una tabla o el rango de edad lo decide el equipo de
-// ciencias del deporte, no el código.
-
-const { llamar } = __mods["nucleo"];
-
-function deepFreeze(o) {
-  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
-    Object.freeze(o);
-    for (const v of Object.values(o)) deepFreeze(v);
-  }
-  return o;
-}
-
-const DATOS = llamar('baremos.datos');
-
-/**
- * Datos de baremos congelados, notas de protocolo, advertencias y fuentes.
- * `mins` = puntaje mínimo de cada categoría desde la segunda en adelante (la categoría 0 parte en 0).
- * @type {Readonly<Record<'pushup'|'squat'|'plank'|'pullup'|'dip', object>>}
- */
-const NORMS = deepFreeze(DATOS.NORMS);
-
-/** Edades que cubren los baremos: 18 a 30 (José, fitgram-v1, 26-nov-2026). */
-const AGE_RANGE = Object.freeze(DATOS.AGE_RANGE);
-
-const b = (f) => (...args) => llamar(`baremos.${f}`, ...args.map((a) => a ?? null));
-
-/** True si los baremos cubren esa edad. Única fuente de verdad del rango. */
-const coversAge = b('coversAge');
-/** Banda CSEP/ACSM: 18–19 → '15–19', 20–29 → '20–29', 30 → '30–39'; null fuera de rango. */
-const ageBandPushups = b('ageBandPushups');
-/** Banda ACE de sentadillas: 18–25 → '18–25', 26–30 → '26–35'. */
-const ageBandSquats = b('ageBandSquats');
-/** Flexiones (máximo consecutivo, CSEP; hombres en punta de pies, mujeres de rodillas). @param {{age, sex, reps}} p */
-const classifyPushups = b('classifyPushups');
-/** Sentadillas sin carga (ACE). Todo resultado lleva 'questionable_source'. @param {{age, sex, reps}} p */
-const classifySquats = b('classifySquats');
-/** Percentil de un tiempo de plancha por interpolación entre deciles: {percentile, extrapolated}. */
-const plankPercentile = b('plankPercentile');
-/** Plancha en antebrazos (Strand et al. 2014). @param {{age, sex, seconds}} p */
-const classifyPlank = b('classifyPlank');
-/** Dominadas: China 2014 / USMC / Thomas 2020. @param {{age, sex, reps}} p */
-const classifyPullups = b('classifyPullups');
-/** Fondos en paralelas: Thomas 2020 (hombres); mujeres sin baremo. @param {{age, sex, reps}} p */
-const classifyDips = b('classifyDips');
-/** Índice FitGram exploratorio: promedio de las posiciones disponibles (0–100). */
-const fitnessProfile = (partes = {}) => llamar('baremos.fitnessProfile', partes ?? {});
-
-return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
-})();
 // ---- orientation.mjs ----
 __mods["orientation"] = (() => {
 // FitGram, orientación (traído de fitgram-v1 de José, 2026-11-13): inclinación del teléfono -> dirección de la gravedad en
@@ -4774,120 +4364,721 @@ const Sensors = {
 
 return { Sensors };
 })();
-// ---- telarana.mjs ----
-__mods["telarana"] = (() => {
+// ---- norms.mjs ----
+__mods["norms"] = (() => {
+// FitGram v0 — baremos y clasificación para edades de 18 a 30 años (ampliado desde 18–21 con fitgram-v1 de José).
+// Push-ups: CSEP/ACSM · Squats: ACE (Mackenzie 2005) · Plank: Strand et al. (2014).
+// Cada tabla vale solo con su propio protocolo (ver NORMS[test].protocol).
+//
+// Las tablas están en nucleo/src/baremos.json y la clasificación en nucleo/src/baremos.rs
+// (núcleo en Rust). ⚖️ Cambiar una tabla o el rango de edad lo decide el equipo de
+// ciencias del deporte, no el código.
+
+const { llamar } = __mods["nucleo"];
+
+function deepFreeze(o) {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  }
+  return o;
+}
+
+const DATOS = llamar('baremos.datos');
+
+/**
+ * Datos de baremos congelados, notas de protocolo, advertencias y fuentes.
+ * `mins` = puntaje mínimo de cada categoría desde la segunda en adelante (la categoría 0 parte en 0).
+ * @type {Readonly<Record<'pushup'|'squat'|'plank'|'pullup'|'dip', object>>}
+ */
+const NORMS = deepFreeze(DATOS.NORMS);
+
+/** Edades que cubren los baremos: 18 a 30 (José, fitgram-v1, 26-nov-2026). */
+const AGE_RANGE = Object.freeze(DATOS.AGE_RANGE);
+
+const b = (f) => (...args) => llamar(`baremos.${f}`, ...args.map((a) => a ?? null));
+
+/** True si los baremos cubren esa edad. Única fuente de verdad del rango. */
+const coversAge = b('coversAge');
+/** Banda CSEP/ACSM: 18–19 → '15–19', 20–29 → '20–29', 30 → '30–39'; null fuera de rango. */
+const ageBandPushups = b('ageBandPushups');
+/** Banda ACE de sentadillas: 18–25 → '18–25', 26–30 → '26–35'. */
+const ageBandSquats = b('ageBandSquats');
+/** Flexiones (máximo consecutivo, CSEP; hombres en punta de pies, mujeres de rodillas). @param {{age, sex, reps}} p */
+const classifyPushups = b('classifyPushups');
+/** Sentadillas sin carga (ACE). Todo resultado lleva 'questionable_source'. @param {{age, sex, reps}} p */
+const classifySquats = b('classifySquats');
+/** Percentil de un tiempo de plancha por interpolación entre deciles: {percentile, extrapolated}. */
+const plankPercentile = b('plankPercentile');
+/** Plancha en antebrazos (Strand et al. 2014). @param {{age, sex, seconds}} p */
+const classifyPlank = b('classifyPlank');
+/** Dominadas: China 2014 / USMC / Thomas 2020. @param {{age, sex, reps}} p */
+const classifyPullups = b('classifyPullups');
+/** Fondos en paralelas: Thomas 2020 (hombres); mujeres sin baremo. @param {{age, sex, reps}} p */
+const classifyDips = b('classifyDips');
+/** Índice FitGram exploratorio: promedio de las posiciones disponibles (0–100). */
+const fitnessProfile = (partes = {}) => llamar('baremos.fitnessProfile', partes ?? {});
+
+return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
+})();
+// ---- dominio/nube.mjs ----
+__mods["dominio/nube"] = (() => {
 /* ====================================================================
-   FitGram — gráfico de telaraña del perfil (26-nov-2026; al equipo le gustó
-   en la presentación).
-
-   Solo datos reales de la persona, nada inventado:
-   - Brazos, Piernas y Core: la posición (0–100) de flexiones, sentadillas y
-     plancha en su tabla de referencia.
-   - Técnica: el porcentaje de repeticiones válidas en flexiones y sentadillas.
-   Se superpone la evaluación anterior (la penúltima medición de cada prueba)
-   para ver el avance.
-
-   Módulo puro (sin DOM): arma los datos y el SVG. No toca el conteo.
+   FitGram — reglas para combinar el avance del teléfono con el del servidor.
+   Viven en el núcleo en Rust (nucleo/src/nube.rs); esto es la puerta en JS.
    ==================================================================== */
 
-const EJES = Object.freeze([
-  { clave: 'brazos', nombre: 'Brazos', prueba: 'pushup' },
-  { clave: 'piernas', nombre: 'Piernas', prueba: 'squat' },
-  { clave: 'core', nombre: 'Core', prueba: 'plank' },
-  { clave: 'tecnica', nombre: 'Técnica', prueba: null },
-]);
+const { llamar } = __mods["nucleo"];
 
-const fin = (v) => typeof v === 'number' && Number.isFinite(v);
-
-/** Valores de los ejes para un conjunto de resultados {pushup, squat, plank} (cualquiera puede faltar). */
-function valoresDe(res, clasificar) {
-  const v = {};
-  for (const e of EJES) {
-    if (!e.prueba) continue;
-    const r = res[e.prueba];
-    let pos = null;
-    if (r) {
-      try { pos = clasificar(e.prueba, r)?.position ?? null; } catch { pos = null; }
-    }
-    v[e.clave] = fin(pos) ? Math.max(0, Math.min(100, pos)) : null;
-  }
-  let validas = 0, total = 0;
-  for (const t of ['pushup', 'squat']) {
-    const r = res[t];
-    if (r && fin(r.value)) { validas += r.value; total += r.value + (fin(r.invalid) ? r.invalid : 0); }
-  }
-  v.tecnica = total > 0 ? Math.round((100 * validas) / total) : null;
-  return v;
-}
+/** Junta dos historiales: une las series de cada prueba sin repetir resultados de la misma fecha. */
+const juntarHistorial = (a, b, order) => llamar('nube.juntarHistorial', a ?? null, b ?? null, order);
 
 /**
- * Datos de la telaraña a partir del historial.
- * @param {Record<string, Array<object>>} historial resultados por prueba, del más viejo al más nuevo
- * @param {(prueba: string, resultado: object) => {position:number}|null} clasificar posición en la tabla de referencia
- * @returns {{ejes: string[], actual: Array<number|null>, anterior: Array<number>|null}|null} null si hay menos de 3 ejes con dato
+ * Combina lo del teléfono con lo del servidor. El historial se une menos lo borrado; el árbol viene del lado que
+ * lo cambió último; del perfil manda el del teléfono si tiene datos.
  */
-function datosTelarana(historial, clasificar) {
-  const ultimo = {}, previo = {};
-  for (const t of ['pushup', 'squat', 'plank']) {
-    const arr = historial?.[t] || [];
-    ultimo[t] = arr[arr.length - 1] || null;
-    previo[t] = arr.length >= 2 ? arr[arr.length - 2] : null;
-  }
-  const a = valoresDe(ultimo, clasificar);
-  const actual = EJES.map((e) => a[e.clave]);
-  if (actual.filter((x) => x != null).length < 3) return null;
-  // La anterior solo si cada eje con dato hoy también lo tenía antes: si no, la comparación engañaría.
-  const conPrevio = Object.fromEntries(['pushup', 'squat', 'plank'].map((t) => [t, previo[t] || null]));
-  const p = valoresDe(conPrevio, clasificar);
-  const anteriorCompleta = EJES.every((e, i) => actual[i] == null || p[e.clave] != null);
-  const hayPrevio = Object.values(previo).some(Boolean);
-  return { ejes: EJES.map((e) => e.nombre), actual, anterior: hayPrevio && anteriorCompleta ? EJES.map((e) => p[e.clave] ?? 0) : null };
-}
+const combinar = (local, remoto, order) => llamar('nube.combinar', { ...local, arbol: local?.arbol ? [...local.arbol] : [] }, remoto ?? null, order);
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+return { combinar, juntarHistorial };
+})();
+// ---- aplicacion/cuenta.mjs ----
+__mods["aplicacion/cuenta"] = (() => {
+/* ====================================================================
+   FitGram — cuenta y sincronización con el backend en Go (opcional).
+
+   Caso de uso: recibe el `almacen` (dónde se guarda la sesión) y
+   `crearCliente` (cómo se habla con el servidor). La app sigue funcionando sin
+   cuenta y sin internet. El servidor guarda un documento por persona con un
+   número de versión; si otro dispositivo guardó antes responde 409, y aquí se
+   combinan los dos sin perder nada (dominio/nube.mjs).
+   ==================================================================== */
+
+const { combinar } = __mods["dominio/nube"];
+
+const CLAVE_CUENTA = 'fitgram-cuenta-v1';
+/** El servidor de FitGram (en casa de David, publicado con Tailscale Funnel). */
+const SERVIDOR = 'https://fitgram-server.tail913f2e.ts.net';
 
 /**
- * SVG de la telaraña. Los colores salen de variables CSS de la app (--accent, --muted, --line).
- * @param {{ejes: string[], actual: Array<number|null>, anterior: Array<number>|null}} d
- * @param {{tam?: number, titulo?: string}} [o]
- * @returns {string}
+ * Baja lo del servidor, lo combina con lo local y sube el resultado.
+ * Si otro dispositivo guardó entremedio (409), combina otra vez con lo último y reintenta una vez.
+ * @returns {Promise<{ok:boolean, datos?:object, version?:number, error?:string, status?:number}>}
  */
-function svgTelarana(d, o = {}) {
-  const tam = o.tam || 300, c = tam / 2, r = tam * 0.36, n = d.ejes.length;
-  const punto = (i, v) => {
-    const a = -Math.PI / 2 + (2 * Math.PI * i) / n, k = (r * (v ?? 0)) / 100;
-    return [c + k * Math.cos(a), c + k * Math.sin(a)];
+async function sincronizar(cliente, token, local, order) {
+  const r = await cliente.leer(token);
+  if (!r.ok) return { ok: false, status: r.status, error: r.data.error || 'No se pudo leer tu avance.' };
+  let version = Number(r.data.version) || 0;
+  let datos = combinar(local, r.data.datos, order);
+  for (let intento = 0; intento < 2; intento++) {
+    const g = await cliente.guardar(token, version, datos);
+    if (g.ok) return { ok: true, datos, version: Number(g.data.version) };
+    if (g.status !== 409) return { ok: false, status: g.status, error: g.data.error || 'No se pudo guardar tu avance.' };
+    const actual = g.data.actual || {};
+    version = Number(actual.version) || 0;
+    datos = combinar(datos, actual.datos, order);
+  }
+  return { ok: false, status: 409, error: 'Otro dispositivo está guardando al mismo tiempo. Intenta de nuevo.' };
+}
+
+function crearCuenta(almacen, crearCliente) {
+  const leer = () => almacen.leer(CLAVE_CUENTA, {}) || {};
+  const guardar = (c) => almacen.escribir(CLAVE_CUENTA, c);
+
+  /** Crea la cuenta o entra a una que existe; si sale bien, deja la sesión guardada. */
+  async function entrar({ servidor, apodo, clave, crear }) {
+    if (!/^https?:\/\//.test(servidor)) return { ok: false, error: 'Escribe la dirección del servidor (https://…).' };
+    const cli = crearCliente(servidor);
+    const r = crear ? await cli.registro(apodo, clave) : await cli.sesion(apodo, clave);
+    if (!r.ok) return { ok: false, error: r.data.error || 'No se pudo.' };
+    guardar({ servidor, apodo, token: r.data.token });
+    return { ok: true };
+  }
+
+  /** Cierra la sesión en el teléfono (y en el servidor si responde: si no, el token vence solo). */
+  function salir() {
+    const c = leer();
+    if (c.token) crearCliente(c.servidor).salir(c.token);
+    guardar({ servidor: c.servidor });
+  }
+
+  /** Borra la cuenta y todo lo suyo en el servidor. Lo del teléfono se queda. */
+  async function borrar() {
+    const c = leer();
+    if (!c.token) return { ok: false, error: 'No hay sesión iniciada.' };
+    const r = await crearCliente(c.servidor).borrarCuenta(c.token);
+    if (!r.ok && r.status !== 401) return { ok: false, error: r.data.error || 'No se pudo borrar la cuenta. Intenta de nuevo.' };
+    guardar({ servidor: c.servidor });
+    return { ok: true };
+  }
+
+  /** Sincroniza `local`. Si la sesión venció (401), la olvida. */
+  async function sincronizarAhora(local, order) {
+    const c = leer();
+    if (!c.token || !c.servidor) return { ok: false, sinSesion: true };
+    const r = await sincronizar(crearCliente(c.servidor), c.token, local, order);
+    if (!r.ok && r.status === 401) { delete c.token; guardar(c); }
+    if (r.ok) guardar({ ...c, sincronizado: Date.now() });
+    return r;
+  }
+
+  /** Cambia el servidor sin tocar la sesión. */
+  const usarServidor = (servidor) => guardar({ ...leer(), servidor });
+
+  return { leer, usarServidor, entrar, salir, borrar, sincronizar: sincronizarAhora };
+}
+
+return { crearCuenta, sincronizar, SERVIDOR, CLAVE_CUENTA };
+})();
+// ---- aplicacion/estado.mjs ----
+__mods["aplicacion/estado"] = (() => {
+/* ====================================================================
+   FitGram — el estado de la app y su guardado en el teléfono.
+
+   Caso de uso: no toca localStorage directamente, recibe un `almacen`
+   (infra/almacen.mjs). Guarda tres cosas, cada una en su clave:
+     datos     perfil, historial, ajustes y mediciones borradas ('fitgram.v0')
+     árbol     ejercicios dominados y cuándo cambió (para sincronizar)
+   En modo stand (S.stand) no se escriben los datos: el teléfono es prestado.
+   ==================================================================== */
+
+const Hist = __mods["history"];
+
+const CLAVES = Object.freeze({ datos: 'fitgram.v0', arbol: 'fitgram-arbol-v1', arbolEn: 'fitgram-arbol-en' });
+
+const AJUSTES_DE_FABRICA = Object.freeze({ voice: true, angles: true, model: 'auto', facing: 'user', show3d: true, valid: false,
+  tiltCorrection: true, grabarVideo: false, mostrarJuego: true, silueta: true });
+
+/**
+ * @param almacen  { leer, escribir, borrar } (infra/almacen.mjs)
+ * @param pruebas  las pruebas del historial (pruebas.mjs: TODAS)
+ */
+function crearEstado(almacen, pruebas) {
+  const guardado = almacen.leer(CLAVES.datos, {}) || {};
+  const migrado = Hist.migrateStore(guardado, pruebas);
+  const S = {
+    profile: guardado.profile || { age: null, sex: null },
+    // `history` es la fuente: la serie completa de cada prueba.
+    // `results` es solo el ultimo de cada serie, porque las pantallas ya lo usan asi.
+    history: migrado.history,
+    results: migrado.results,
+    settings: Object.assign({}, AJUSTES_DE_FABRICA, guardado.settings || {}),
+    borrados: guardado.borrados || [], // mediciones borradas («prueba|fecha»), para que la sincronización no las traiga de vuelta
+    valid: [], // mediciones del modo validación: las carga su pantalla, en su propia llave
+    screen: null,
+    stand: false, // modo stand: efímero, no toca el almacenamiento
+    test: null,
+    last: null, // última prueba terminada, para la pantalla de resultado
   };
-  const poli = (vals) => vals.map((v, i) => punto(i, v).map((x) => x.toFixed(1)).join(',')).join(' ');
-  // Margen a los lados para las etiquetas de los ejes horizontales ("Técnica 97", "Piernas 63").
-  const partes = [`<svg viewBox="-62 -8 ${tam + 124} ${tam + 16}" role="img" aria-label="${esc(o.titulo || 'Perfil por áreas')}" class="telarana">`];
-  for (const nivel of [25, 50, 75, 100]) {
-    partes.push(`<polygon points="${poli(Array(n).fill(nivel))}" fill="none" stroke="var(--line)" stroke-width="1"/>`);
+
+  function guardar() {
+    if (S.stand) return; // modo stand: no se escribe nada en este teléfono
+    almacen.escribir(CLAVES.datos, { profile: S.profile, results: S.results, history: S.history, settings: S.settings, borrados: S.borrados });
   }
-  for (let i = 0; i < n; i++) {
-    const [x, y] = punto(i, 100);
-    partes.push(`<line x1="${c}" y1="${c}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`);
+
+  const arbol = {
+    leer: () => new Set(almacen.leer(CLAVES.arbol, [])),
+    /** Cuándo cambió el árbol (ms): al sincronizar gana el lado que lo cambió último. */
+    en: () => Number(almacen.leer(CLAVES.arbolEn, 0)) || 0,
+    guardar(dominados, en = Date.now()) {
+      almacen.escribir(CLAVES.arbol, [...dominados]);
+      almacen.escribir(CLAVES.arbolEn, en);
+    },
+  };
+
+  /** «Borrar todos mis datos»: perfil, historial, ajustes (vuelven a los de fábrica) y árbol. */
+  function borrarTodo(orden) {
+    almacen.borrar(CLAVES.datos, CLAVES.arbol, CLAVES.arbolEn);
+    Object.assign(S, { profile: { age: null, sex: null }, results: {}, history: Hist.emptyHistory(orden), last: null, borrados: [],
+      settings: Object.assign({}, AJUSTES_DE_FABRICA) });
   }
-  if (d.anterior) {
-    partes.push(`<polygon points="${poli(d.anterior)}" fill="var(--muted)" fill-opacity="0.18" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3"/>`);
+
+  /** Lo que se sube al servidor. */
+  const paraSincronizar = () => ({ profile: S.profile, history: S.history, arbol: [...arbol.leer()], arbolEn: arbol.en(), borrados: S.borrados });
+
+  /** Aplica lo que volvió del servidor ya combinado. */
+  function aplicarSincronizado(datos, pruebasTodas) {
+    S.profile = datos.profile;
+    S.history = datos.history;
+    S.results = Hist.latestMap(S.history, pruebasTodas);
+    S.borrados = datos.borrados;
+    arbol.guardar(new Set(datos.arbol), datos.arbolEn);
+    guardar();
   }
-  partes.push(`<polygon points="${poli(d.actual)}" fill="var(--accent)" fill-opacity="0.32" stroke="var(--accent)" stroke-width="2.5"/>`);
-  for (let i = 0; i < n; i++) {
-    if (d.actual[i] == null) continue;
-    const [x, y] = punto(i, d.actual[i]);
-    partes.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--accent)"/>`);
-  }
-  for (let i = 0; i < n; i++) {
-    const [x, y] = punto(i, 128);
-    const ancla = Math.abs(x - c) < 4 ? 'middle' : x > c ? 'start' : 'end';
-    const val = d.actual[i] == null ? '—' : String(Math.round(d.actual[i]));
-    partes.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${ancla}" dominant-baseline="middle" font-size="16" fill="var(--ink)"><tspan font-weight="600">${esc(d.ejes[i])}</tspan><tspan fill="var(--muted)"> ${val}</tspan></text>`);
-  }
-  partes.push('</svg>');
-  return partes.join('');
+
+  return { S, guardar, arbol, borrarTodo, paraSincronizar, aplicarSincronizado };
 }
 
-return { EJES, datosTelarana, svgTelarana };
+return { crearEstado, CLAVES, AJUSTES_DE_FABRICA };
+})();
+// ---- dominio/clasificacion.mjs ----
+__mods["dominio/clasificacion"] = (() => {
+/* ====================================================================
+   FitGram — clasificación de un resultado contra los baremos (norms.mjs).
+   Puro: recibe el perfil, no lo lee del estado.
+   ==================================================================== */
+
+const { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips } = __mods["norms"];
+
+/** La categoría de `value` en la prueba `test` para `profile` ({ age, sex }); null si la prueba no tiene baremo. */
+function clasificar(test, value, profile) {
+  const { age, sex } = profile;
+  if (test === 'pushup') return classifyPushups({ age, sex, reps: value });
+  if (test === 'squat') return classifySquats({ age, sex, reps: value });
+  if (test === 'pullup') return classifyPullups({ age, sex, reps: value });
+  if (test === 'dip') return classifyDips({ age, sex, reps: value });
+  if (test === 'plank') return classifyPlank({ age, sex, seconds: value });
+  return null;   // plancha lateral y puente: sin baremo por edad y sexo
+}
+
+/** Notas de protocolo y advertencias de los baremos de una prueba. */
+function normsFor(test) {
+  const n = NORMS?.[test] || NORMS?.tests?.[test] || {};
+  const notes = n.protocol || n.protocolNotes || n.notes || n.protocol_notes || [];
+  const caveat = n.caveat || n.caveats || '';
+  return { notes: Array.isArray(notes) ? notes : [String(notes)], caveat: Array.isArray(caveat) ? caveat.join(' ') : caveat };
+}
+
+return { clasificar, normsFor };
+})();
+// ---- infra/almacen.mjs ----
+__mods["infra/almacen"] = (() => {
+/* ====================================================================
+   FitGram — almacenamiento en el teléfono (adaptador de localStorage).
+
+   La única puerta a localStorage para las capas de adentro: ellas reciben
+   este objeto y no saben dónde se guarda. Todo se guarda como JSON. Si el
+   almacenamiento falla (memoria llena, navegación privada), leer devuelve el
+   valor por defecto y escribir devuelve false, sin lanzar.
+   ==================================================================== */
+
+/** @param {Storage} [ls] el almacenamiento real; en las pruebas, uno falso en memoria. */
+function crearAlmacen(ls = globalThis.localStorage) {
+  return {
+    leer(clave, defecto) {
+      try {
+        const t = ls.getItem(clave);
+        return t == null ? defecto : JSON.parse(t);
+      } catch { return defecto; }
+    },
+    escribir(clave, valor) {
+      try { ls.setItem(clave, JSON.stringify(valor)); return true; } catch { return false; }
+    },
+    borrar(...claves) {
+      for (const k of claves) { try { ls.removeItem(k); } catch { /* sin almacenamiento */ } }
+    },
+  };
+}
+
+/** Almacén en memoria, para las pruebas y para lo que no debe tocar el teléfono. */
+function almacenEnMemoria(inicial = {}) {
+  const m = new Map(Object.entries(inicial));
+  return crearAlmacen({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
+}
+
+return { crearAlmacen, almacenEnMemoria };
+})();
+// ---- infra/servidor.mjs ----
+__mods["infra/servidor"] = (() => {
+/* ====================================================================
+   FitGram — cliente HTTP del backend en Go (adaptador de fetch).
+
+   Nunca lanza: un error de red vuelve como { ok: false, status: 0 }. Recibe
+   `fetch` por parámetro para probarlo sin red.
+   ==================================================================== */
+
+/** `base` es la URL del servidor, sin la barra final. */
+function crearCliente(base, fetchFn = (...a) => fetch(...a)) {
+  const url = String(base || '').replace(/\/+$/, '');
+  async function pedir(metodo, ruta, token, cuerpo) {
+    const headers = {};
+    if (cuerpo !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let res;
+    try {
+      res = await fetchFn(url + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+    } catch {
+      return { ok: false, status: 0, data: { error: 'No se pudo conectar con el servidor.' } };
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* sin cuerpo */ }
+    return { ok: res.ok, status: res.status, data: data || {} };
+  }
+  return {
+    registro: (apodo, clave) => pedir('POST', '/api/registro', null, { apodo, clave }),
+    sesion: (apodo, clave) => pedir('POST', '/api/sesion', null, { apodo, clave }),
+    salir: (token) => pedir('DELETE', '/api/sesion', token),
+    leer: (token) => pedir('GET', '/api/avance', token),
+    guardar: (token, version, datos) => pedir('PUT', '/api/avance', token, { version, datos }),
+    borrarCuenta: (token) => pedir('DELETE', '/api/cuenta', token),
+  };
+}
+
+return { crearCliente };
+})();
+// ---- ui/contexto.mjs ----
+__mods["ui/contexto"] = (() => {
+/* ====================================================================
+   FitGram — raíz de composición compartida por las pantallas.
+
+   Arma los casos de uso (aplicacion/) con los adaptadores reales (infra/)
+   una sola vez; cada pantalla importa de aquí el estado y la cuenta.
+   ==================================================================== */
+
+const { crearCuenta } = __mods["aplicacion/cuenta"];
+const { crearEstado } = __mods["aplicacion/estado"];
+const { clasificar } = __mods["dominio/clasificacion"];
+const { crearAlmacen } = __mods["infra/almacen"];
+const { crearCliente } = __mods["infra/servidor"];
+const { TODAS } = __mods["pruebas"];
+
+// El estado y su guardado viven en aplicacion/estado.mjs; la cuenta, en aplicacion/cuenta.mjs. Aquí solo se arman
+// con los adaptadores reales (localStorage, fetch).
+const almacen = crearAlmacen();
+
+const Est = crearEstado(almacen, TODAS);
+
+const S = Est.S;
+
+const Cuenta = crearCuenta(almacen, crearCliente);
+
+/** Clasifica con el perfil de la persona (o con otro, para el modo stand o las pruebas). */
+const classify = (test, value, profile = S.profile) => clasificar(test, value, profile);
+
+return { almacen, Est, S, Cuenta, classify };
+})();
+// ---- ui/demo.mjs ----
+__mods["ui/demo"] = (() => {
+/* ====================================================================
+   FitGram — datos de demostración (tres evaluaciones de ejemplo).
+   ==================================================================== */
+
+const Hist = __mods["history"];
+const { ORDER } = __mods["pruebas"];
+const { S } = __mods["ui/contexto"];
+
+const DEMO_SERIES = { pushup: [18, 24, 29], squat: [26, 33, 41], plank: [38, 52, 61.5] };
+
+function demoHistory(now = Date.now()) {
+  const h = Hist.emptyHistory(ORDER);
+  for (const t of ORDER) {
+    const vals = DEMO_SERIES[t] || [];
+    h[t] = vals.map((v, i) => ({
+      value: v,
+      invalid: t === 'plank' ? 0 : 3 - i,
+      endReason: 'manual',
+      mode: 'demo',
+      demo: true,
+      date: new Date(now - (vals.length - 1 - i) * Hist.CYCLE_DAYS * 86400000).toISOString(),
+      profile: { age: S.profile.age || 20, sex: S.profile.sex || 'M' },
+    }));
+  }
+  return Hist.trim(h, ORDER);
+}
+
+/** True si lo guardado viene del sembrador y no de pruebas reales. */
+function hasDemoData() {
+  return ORDER.some((t) => (S.history?.[t] || []).some((r) => r.demo));
+}
+
+const DEMO_WARN = 'Datos de demostración: tres evaluaciones de ejemplo, no mediciones tuyas. Bórralas con «Borrar mis datos de este teléfono» antes de usar la app en serio.';
+
+return { DEMO_SERIES, demoHistory, hasDemoData, DEMO_WARN };
+})();
+// ---- ui/avance.mjs ----
+__mods["ui/avance"] = (() => {
+/* ====================================================================
+   FitGram — cómo se muestra el avance: fechas, cambios entre mediciones,
+   gráficos pequeños y el resumen de evaluaciones del perfil.
+   ==================================================================== */
+
+const Hist = __mods["history"];
+const { fitnessProfile } = __mods["norms"];
+const { ORDER, TESTS } = __mods["pruebas"];
+const { S, classify } = __mods["ui/contexto"];
+const { DEMO_WARN, hasDemoData } = __mods["ui/demo"];
+const { $, esc, num } = __mods["utiles"];
+
+const DATE_FMT = new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'short', year: 'numeric' });
+
+const dateLabel = (iso) => { const d = new Date(iso); return isNaN(d.getTime()) ? '—' : DATE_FMT.format(d); };
+
+const valText = (test, v) => (TESTS[test].unit === 's' ? `${num(v, 1)} s` : `${v} rep`);
+
+/** El cambio de una prueba, en corto: "+9 rep", "-2,5 s", "igual". */
+function deltaShort(test, d) {
+  if (!d) return '';
+  if (d.dir === 'same') return 'igual';
+  const T = TESTS[test];
+  const mag = Math.abs(d.diff).toFixed(T.unit === 's' ? 1 : 0).replace('.', ',');
+  return `${d.dir === 'up' ? '+' : '-'}${mag}${T.unit === 's' ? ' s' : ' rep'}`;
+}
+
+function deltaChip(test) {
+  const d = Hist.deltaOf(S.history, test);
+  if (!d) return '';
+  return `<span class="delta-inline ${d.dir}">${esc(deltaShort(test, d))}</span>`;
+}
+
+function deltaAria(test) {
+  const d = Hist.deltaOf(S.history, test);
+  return d ? `. ${Hist.deltaText(d, TESTS[test])}` : '';
+}
+
+/**
+ * Bloque "qué cambió" de la pantalla de resultado.
+ * Con una sola medición no compara nada: dice que es el punto de partida.
+ */
+function renderDelta(box, test, { demo = false } = {}) {
+  const T = TESTS[test];
+  if (demo) {
+    box.innerHTML = `<div class="delta"><p class="small muted" style="margin:0">La demostración no se guarda, así que no entra en tu historial.</p></div>`;
+    return;
+  }
+  const d = Hist.deltaOf(S.history, test);
+  if (!d) {
+    box.innerHTML = `<div class="delta"><div class="lbl">Tu punto de partida</div>
+      <p class="small" style="margin:0">Es tu primera medición de ${esc(T.short.toLowerCase())}. Repite la prueba en ${Hist.CYCLE_DAYS} días y acá vas a ver cuánto cambió.</p></div>`;
+    return;
+  }
+  let catTxt = '';
+  try {
+    const a = classify(test, d.prev.value, d.prev.profile || S.profile);
+    const b = classify(test, d.curr.value, d.curr.profile || S.profile);
+    if (a && b && a.category.key !== b.category.key) catTxt = `<span class="chip cat">${esc(a.category.label)} → ${esc(b.category.label)}</span>`;
+  } catch (e) { console.warn(e); }
+  const sign = d.dir === 'up' ? '+' : d.dir === 'down' ? '-' : '=';
+  const mag = d.dir === 'same' ? '0' : Math.abs(d.diff).toFixed(T.unit === 's' ? 1 : 0).replace('.', ',');
+  box.innerHTML = `<div class="delta ${d.dir}">
+    <div class="lbl">Qué cambió</div>
+    <div class="delta-row">
+      <span class="delta-big">${sign}${mag}</span>
+      <span class="delta-unit">${T.unit === 's' ? 'segundos' : esc(T.unitLong)}</span>
+      ${catTxt}
+    </div>
+    <p class="small" style="margin:0">${esc(dateLabel(d.prev.date))}: ${esc(valText(test, d.prev.value))}. Ahora: ${esc(valText(test, d.curr.value))}. ${esc(Hist.deltaText(d, T))}</p>
+    ${d.isBest && d.count > 1 ? '<p class="small" style="margin:0">Es tu mejor marca hasta ahora.</p>' : ''}
+    ${d.noComparable ? `<div class="note warn small" style="margin:4px 0 0">${d.noComparable === 'protocolo'
+      ? 'Ojo: estas dos mediciones se hicieron con protocolos distintos (desde los pies y con rodillas). No son comparables.'
+      : 'Ojo: estas dos mediciones se contaron con versiones distintas de las reglas de la app. La diferencia puede venir de ahí.'}</div>` : ''}
+    <p class="small muted" style="margin:0">${d.count} ${d.count === 1 ? 'medición' : 'mediciones'} guardadas en este teléfono.</p>
+    ${hasDemoData() ? `<div class="note warn small" style="margin:4px 0 0">${esc(DEMO_WARN)}</div>` : ''}
+  </div>`;
+}
+
+/** El índice FitGram de una vuelta, con las pruebas que tenga. */
+function roundIndex(round) {
+  const parts = {};
+  for (const t of ORDER) {
+    const r = round.results[t];
+    if (!r) { parts[t] = null; continue; }
+    try { parts[t] = classify(t, r.value, r.profile || S.profile); } catch { parts[t] = null; }
+  }
+  try { return fitnessProfile(parts); } catch (e) { console.warn(e); return null; }
+}
+
+/** Gráfico de la serie de una prueba. La lista de abajo es su alternativa en texto. */
+function sparkSVG(test, w = 280, h = 46) {
+  const pts = Hist.sparkPoints(S.history, test, w, h);
+  if (pts.length < 2) return '';
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const dots = pts.map((p, i) => {
+    const last = i === pts.length - 1;
+    return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${last ? 3.4 : 2.1}"${last ? ' class="last"' : ''}/>`;
+  }).join('');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${path}"/>${dots}</svg>`;
+}
+
+/** Tarjeta de avance del perfil: cuándo repetir, índice por evaluación y serie de cada prueba. */
+function renderProgress() {
+  const box = $('prof-progress');
+  const rounds = Hist.roundsOf(S.history, ORDER);
+  if (!rounds.length) { box.hidden = true; return; }
+  box.hidden = false;
+
+  const due = Hist.dueInfo(S.history, ORDER);
+  const dueHtml = !due.date ? '' : `<div class="due${due.due ? ' now' : ''}">
+    <div class="lbl">${due.due ? 'Te toca repetir' : 'Próxima evaluación'}</div>
+    <p class="small" style="margin:0">${due.due
+      ? `Tu última prueba fue el ${esc(dateLabel(due.date))}, hace ${due.sinceDays} días. Repite las tres para ver cuánto cambiaste.`
+      : `Última prueba el ${esc(dateLabel(due.date))}. Te toca repetir las tres el ${esc(dateLabel(new Date(Date.parse(due.date) + due.cycleDays * 86400000).toISOString()))}, en ${due.daysLeft} ${due.daysLeft === 1 ? 'día' : 'días'}.`}</p>
+  </div>`;
+
+  const idx = rounds.map((rd) => ({ rd, prof: roundIndex(rd) })).filter((x) => x.prof && x.prof.position != null);
+  let idxHtml = '';
+  if (idx.length > 1) {
+    idxHtml = `<div>
+      <div class="lbl">Índice FitGram por evaluación</div>
+      <ul class="hist-list">${idx.map((x, i) => {
+        const dp = i ? x.prof.position - idx[i - 1].prof.position : null;
+        const dir = dp == null ? '' : dp > 0 ? 'up' : dp < 0 ? 'down' : 'same';
+        const dtxt = dp == null ? '' : ` <span class="delta-inline ${dir}">${dp > 0 ? '+' : dp < 0 ? '-' : '='}${Math.abs(dp)}</span>`;
+        return `<li class="${i === idx.length - 1 ? 'cur' : ''}"><span>Evaluación ${x.rd.n} <span class="d">· ${esc(dateLabel(x.rd.date))}${x.rd.complete ? '' : ' · incompleta'}</span></span><span>${x.prof.position}/100${dtxt}</span></li>`;
+      }).join('')}</ul>
+      <p class="small muted" style="margin:6px 0 0">La evaluación N junta la N-ésima vez que hiciste cada prueba. Si dejaste una sin hacer, queda marcada como incompleta y el índice usa solo las que hay.</p>
+    </div>`;
+  }
+
+  const tests = ORDER.map((t) => {
+    const serie = S.history[t] || [];
+    if (!serie.length) return '';
+    const T = TESTS[t];
+    const d = Hist.deltaOf(S.history, t);
+    const best = Hist.bestOf(S.history, t);
+    const shown = serie.slice(-6);
+    return `<div class="hist-test">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
+        <div class="lbl" style="color:var(--ink)">${esc(T.name)}</div>
+        ${d ? `<span class="delta-inline ${d.dir}">${esc(deltaShort(t, d))}</span>` : '<span class="small muted">una sola medición</span>'}
+      </div>
+      ${sparkSVG(t)}
+      <ul class="hist-list">${shown.map((r, i) => `<li class="${i === shown.length - 1 ? 'cur' : ''}"><span class="d">${esc(dateLabel(r.date))}</span><span>${esc(valText(t, r.value))}${serie.length > 1 && r === best ? ' · tu mejor' : ''}</span></li>`).join('')}</ul>
+      ${serie.length > shown.length ? `<p class="small muted" style="margin:0">${serie.length} mediciones en total; se muestran las ${shown.length} últimas.</p>` : ''}
+    </div>`;
+  }).join('');
+
+  const warn = hasDemoData() ? `<div class="note warn small" style="margin:0">${esc(DEMO_WARN)}</div>` : '';
+  box.innerHTML = `<div class="lbl">Tu avance</div>${warn}${dueHtml}${idxHtml}${tests}`;
+}
+
+return { DATE_FMT, dateLabel, valText, deltaShort, deltaChip, deltaAria, renderDelta, roundIndex, sparkSVG, renderProgress };
+})();
+// ---- ui/bienvenida.mjs ----
+__mods["ui/bienvenida"] = (() => {
+/* ====================================================================
+   FitGram — pantalla de bienvenida (edad y sexo).
+   ==================================================================== */
+
+const { AGE_RANGE, coversAge } = __mods["norms"];
+const { S } = __mods["ui/contexto"];
+const { $ } = __mods["utiles"];
+
+function renderOnb() {
+  const ages = $('age-pills');
+  ages.innerHTML = '';
+  // El rango sale de un solo lugar (AGE_RANGE en norms.mjs): botones y textos lo leen de ahí.
+  for (const el of document.querySelectorAll('.age-range')) el.textContent = `${AGE_RANGE.min} a ${AGE_RANGE.max}`;
+  for (let a = AGE_RANGE.min; a <= AGE_RANGE.max; a++) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pill'; b.textContent = String(a);
+    b.setAttribute('aria-pressed', String(S.profile.age === a));
+    b.addEventListener('click', () => { S.profile.age = a; renderOnb(); });
+    ages.appendChild(b);
+  }
+  const sexes = $('sex-pills');
+  sexes.innerHTML = '';
+  for (const [k, l] of [['F', 'Mujer'], ['M', 'Hombre']]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pill'; b.textContent = l;
+    b.setAttribute('aria-pressed', String(S.profile.sex === k));
+    b.addEventListener('click', () => { S.profile.sex = k; renderOnb(); });
+    sexes.appendChild(b);
+  }
+  // Bienvenida: solo la primera vez (HU-05). Después vive en Ajustes.
+  $('onb-welcome').hidden = !!S.settings.welcomed || S.stand;
+  $('onb-other').hidden = !S.stand;
+  if (S.stand) {
+    const inp = $('onb-age-num');
+    const fuera = S.profile.age != null && !coversAge(S.profile.age);
+    if (document.activeElement !== inp) inp.value = fuera ? String(S.profile.age) : '';
+  }
+  const ok = !!(S.profile.age && S.profile.sex);
+  $('btn-onb').disabled = !ok;
+  $('onb-hint').textContent = !S.profile.age ? 'Elige tu edad.'
+    : !S.profile.sex ? 'Elige tu sexo para usar la tabla correcta.'
+      : !coversAge(S.profile.age) ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años no hay tabla: vas a ver el conteo, no la categoría.`
+        : '';
+}
+
+return { renderOnb };
+})();
+// ---- calidad.mjs ----
+__mods["calidad"] = (() => {
+/* ====================================================================
+   FitGram — ¿se puede confiar en esta medición?
+
+   La app contaba repeticiones con la misma seguridad daba igual lo que
+   estuviera viendo. Midiendo el barrido sintético se ve que el conteo no se
+   degrada despacio: aguanta sin despeinarse hasta cierto nivel de ruido en los
+   puntos del cuerpo y después se cae entero. Con ruido alto llega a contar
+   CERO repeticiones de trece, sin decir nada.
+
+   Lo que no lo rompe: los cuadros por segundo. El mismo barrido a 30 y a 6 fps
+   da el mismo conteo. El problema es el temblor de los puntos, no la cadencia.
+
+   El temblor se mide con la segunda diferencia de los puntos clave: un
+   movimiento rápido pero limpio tiene primera diferencia grande y segunda
+   chica, mientras que el ruido invierte la dirección cuadro a cuadro y dispara
+   la segunda. Por eso la medida sale casi igual a 30 que a 15 fps: mide ruido,
+   no velocidad. Se toma la mediana de la ventana para que un cuadro perdido no
+   la dispare.
+
+   Los umbrales salen de ese barrido sintético y por eso son PROVISORIOS: el
+   generador mete ruido independiente en cada punto y cada cuadro, y el ruido
+   de MediaPipe real está correlacionado. El estudio de validación los va a
+   calibrar solo, porque cada medición queda guardada con su temblor.
+
+   Las constantes, los textos y el cálculo viven en el núcleo en Rust
+   (nucleo/src/calidad.rs). El temblor de cada cuadro pasa en binario.
+   ==================================================================== */
+
+const { llamar, crearObjeto } = __mods["nucleo"];
+
+const K = llamar('calidad.constantes');
+const congelar = (o) => Object.freeze(o);
+
+/** Los puntos que usan las tres pruebas: hombros, codos, muñecas, caderas, rodillas, tobillos. */
+const CLAVE = congelar(K.CLAVE);
+/** Umbrales provisorios, del barrido sintético. Se avisa antes de que el conteo empiece a perder. */
+const UMBRAL = congelar(K.UMBRAL);
+/** Cuántos cuadros hacen falta antes de decir algo. */
+const MIN_MUESTRAS = K.MIN_MUESTRAS;
+/** Lo que se dice sobre la imagen (cartel grande, hasta MAX_MENSAJE caracteres). Solo el nivel 'malo'. */
+const MENSAJE = congelar(K.MENSAJE);
+const MAX_MENSAJE = K.MAX_MENSAJE;
+/** Lo que se dice en el resultado, donde hay espacio para explicar. */
+const RESULTADO = congelar(K.RESULTADO);
+/** Segundos sin ver a partir de los cuales conviene decirlo. */
+const SIN_VER_MIN = K.SIN_VER_MIN;
+
+const nan = (x) => (x == null ? NaN : x);
+
+/** Qué decir sobre el tiempo en que la app no estuvo mirando (o null si fue poco). */
+const sinVerTexto = (test, segundos, termino = null) => llamar('calidad.sinVerTexto', test ?? null, Number.isFinite(segundos) ? segundos : null, termino ?? null);
+const nivelDe = (temblor) => llamar('calidad.nivelDe', Number.isFinite(temblor) ? temblor : null);
+/** El temblor de un cuadro, dados los dos anteriores. NaN si falta algún punto. */
+const temblorCuadro = (a, b, c) => nan(llamar('calidad.temblorCuadro', a ?? null, b ?? null, c ?? null));
+const mediana = (xs) => nan(llamar('calidad.mediana', xs));
+
+/**
+ * Sigue el temblor a lo largo de una corrida. `ventana` son los cuadros recientes
+ * que miran `nivel()` y `temblor()`; aparte se guarda toda la corrida para el resultado.
+ */
+function createJitterTracker({ ventana = 90 } = {}) {
+  const o = crearObjeto('calidad.temblor', { ventana });
+  return {
+    reset() { o.llamar('reset'); },
+    /** `lm` son los puntos SIN suavizar: suavizados ya no tienen el temblor que se busca. */
+    push(lm) {
+      if (!Array.isArray(lm)) return;
+      const b = o.bufer(1 + 2 * lm.length);
+      b[0] = lm.length;
+      for (let i = 0; i < lm.length; i++) {
+        const p = lm[i];
+        b[1 + 2 * i] = p ? +p.x : NaN;
+        b[2 + 2 * i] = p ? +p.y : NaN;
+      }
+      o.cuadro(1 + 2 * lm.length);
+    },
+    /** Temblor de los cuadros recientes, para avisar en vivo. */
+    temblor() { return nan(o.llamar('temblor')); },
+    nivel() { return o.llamar('nivel'); },
+    /** Resumen de toda la corrida, para guardar con el resultado. */
+    resumen() { return o.llamar('resumen'); },
+    soltar() { o.soltar(); },
+  };
+}
+
+return { CLAVE, UMBRAL, MIN_MUESTRAS, MENSAJE, MAX_MENSAJE, RESULTADO, SIN_VER_MIN, sinVerTexto, nivelDe, temblorCuadro, createJitterTracker, mediana };
 })();
 // ---- estabilizar.mjs ----
 __mods["estabilizar"] = (() => {
@@ -7335,6 +7526,477 @@ function buildDemo(test, sex) {
 
 return { Runner, conectarCorredor, buildDemo, pickSide, blankJoints, REGLAS };
 })();
+// ---- ui/navegacion.mjs ----
+__mods["ui/navegacion"] = (() => {
+/* ====================================================================
+   FitGram — navegación entre pantallas y la barra de pestañas.
+   Cada pantalla registra con alMostrar qué dibujar al abrirse.
+   ==================================================================== */
+
+const { Game } = __mods["modo-juego"];
+const { AGE_RANGE } = __mods["norms"];
+const { TESTS } = __mods["pruebas"];
+const { S } = __mods["ui/contexto"];
+const { Runner } = __mods["ui/corredor"];
+const { $, sexLabel } = __mods["utiles"];
+
+/** Qué dibujar al abrir cada pantalla: lo registra cada una al arrancar (así navegación no depende de ellas). */
+const alAbrir = {};
+
+function alMostrar(pantalla, dibujar) { alAbrir[pantalla] = dibujar; }
+
+const SCREENS = ['onb', 'hoy', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game', 'arbol'];
+
+function show(name) {
+  if (S.screen === 'run' && name !== 'run') Runner.teardown();
+  S.screen = name;
+  document.body.classList.toggle('run-mode', name === 'run');
+  if (name !== 'game') document.body.classList.remove('jugando');
+  for (const s of SCREENS) $(`scr-${s}`).hidden = s !== name;
+  const inApp = name !== 'onb' && name !== 'run';
+  $('tabs').hidden = !inApp;
+  for (const b of $('tabs').querySelectorAll('button')) {
+    // Cada pantalla marca la pestaña a la que pertenece (el juego, la de donde se abrió).
+    const de = { intro: S.dominio ? 'arbol' : 'hub', result: S.dominio ? 'arbol' : 'hub', run: 'hub', game: S.volverA || 'hoy' }[name] ?? name;
+    const cur = b.dataset.tab === de;
+    if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  const t = S.test ? TESTS[S.test] : null;
+  $('stand-bar').hidden = !S.stand || name === 'run';
+  $('head-right').textContent = name === 'onb' ? (S.stand ? 'Modo stand' : `${AGE_RANGE.min} a ${AGE_RANGE.max} años`)
+    : (name === 'intro' || name === 'run' || name === 'result') && t ? numeroPrueba(t) : profileTag();
+  window.scrollTo(0, 0);
+  if (name === 'hoy' || name === 'arbol') S.volverA = name;
+  alAbrir[name]?.();
+  if (name !== 'game') Game.teardown();
+}
+
+function profileTag() {
+  const p = S.profile;
+  return p.age && p.sex ? `${p.age} años · ${sexLabel(p.sex)}` : '';
+}
+
+/** «Prueba 02 de 03» para la evaluación base; las de barra son opcionales y van aparte: «Con barra · opcional». */
+function numeroPrueba(t) {
+  return t.equipment ? 'Con barra · opcional' : `Prueba ${t.n} de 03`;
+}
+
+return { alAbrir, alMostrar, SCREENS, show, profileTag, numeroPrueba };
+})();
+// ---- ui/intro-pantalla.mjs ----
+__mods["ui/intro-pantalla"] = (() => {
+/* ====================================================================
+   FitGram — introducción a una prueba: cómo ponerse y qué se cuenta.
+   ==================================================================== */
+
+const { normsFor } = __mods["dominio/clasificacion"];
+const { TESTS, sostenida } = __mods["pruebas"];
+const { S, classify } = __mods["ui/contexto"];
+const { numeroPrueba, show } = __mods["ui/navegacion"];
+const { $, esc } = __mods["utiles"];
+
+function placementSVG(test) {
+  // Flexiones y plancha: vista desde arriba. De costado, el teléfono quedaba
+  // alineado con los pies y parecía que la cámara miraba a la persona desde atrás.
+  if (['pullup', 'dip', 'hang'].includes(test)) return placementBarraSVG(test);
+  if (test !== 'squat' && test !== 'wallpush') return placementTopSVG(test);
+  // Sentadillas: vista de costado, teléfono en el suelo a la izquierda.
+  const person = `<circle cx="262" cy="26" r="8"/><path d="M262 34 L262 68 M262 42 L284 42 M262 68 L264 86 L262 104 L274 104 M262 68 L258 86 L256 104 L268 104"/>`; // de pie, de perfil, brazos al frente
+  const phone = TESTS[test].landscape
+    ? '<rect x="14" y="90" width="26" height="14" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+    : '<rect x="22" y="78" width="12" height="26" fill="none" stroke="currentColor" stroke-width="1.5"/>';
+  return `<svg viewBox="0 0 326 124" role="img" aria-label="Teléfono ${TESTS[test].landscape ? 'en horizontal' : 'en vertical'} en el suelo, a unos 2,5 a 3 metros, viéndote de lado">
+    <line x1="0" y1="104" x2="326" y2="104" stroke="currentColor" stroke-width="1"/>
+    ${phone}
+    <path d="M34 86 L300 0 M34 98 L292 106" fill="none" stroke="var(--accent)" stroke-width="1" stroke-dasharray="4 4"/>
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${person}</g>
+    <path d="M34 116 L262 116 M34 112 L34 120 M262 112 L262 120" stroke="var(--muted)" stroke-width="1"/>
+    <text x="148" y="112" text-anchor="middle" style="font:600 13px var(--font-cd);fill:currentColor">2,5–3 m</text>
+  </svg>`;
+}
+
+/**
+ * Pruebas con barra: vista de costado, teléfono en vertical a la altura de la cintura (sobre un apoyo), a 2,5–3 m.
+ * Dominadas: colgado de la barra fija. Fondos: en el apoyo de las paralelas.
+ */
+function placementBarraSVG(test) {
+  const persona = test !== 'dip'
+    // barra fija con sus postes y la persona colgada, brazos estirados arriba
+    ? `<path d="M226 8 L300 8 M232 8 L232 104 M294 8 L294 104" stroke-width="1.4"/>
+       <circle cx="263" cy="30" r="7"/><path d="M257 8 L259 26 M269 8 L267 26 M263 37 L263 70 M263 70 L265 88 L263 100"/>`
+    // paralelas con sus patas y la persona apoyada, brazos estirados abajo, rodillas dobladas
+    : `<path d="M222 58 L304 58 M230 58 L230 104 M296 58 L296 104" stroke-width="1.4"/>
+       <circle cx="263" cy="22" r="7"/><path d="M263 29 L263 62 M263 36 L259 58 M263 36 L267 58 M263 62 L256 80 L244 86"/>`;
+  return `<svg viewBox="0 0 326 124" role="img" aria-label="Teléfono en vertical a la altura de la cintura, a unos 2,5 a 3 metros, viéndote de lado ${test === 'pullup' ? 'colgado de la barra' : 'en las paralelas'}">
+    <line x1="0" y1="104" x2="326" y2="104" stroke="currentColor" stroke-width="1"/>
+    <path d="M24 104 L24 66 M14 104 L34 104" stroke="var(--muted)" stroke-width="1.5"/>
+    <rect x="18" y="48" width="12" height="20" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M30 54 L222 0 M30 62 L222 108" fill="none" stroke="var(--accent)" stroke-width="1" stroke-dasharray="4 4"/>
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${persona}</g>
+    <path d="M24 116 L263 116 M24 112 L24 120 M263 112 L263 120" stroke="var(--muted)" stroke-width="1"/>
+    <text x="144" y="112" text-anchor="middle" style="font:600 13px var(--font-cd);fill:currentColor">2,5–3 m</text>
+  </svg>`;
+}
+
+function placementTopSVG(test) {
+  // Vista desde arriba: la persona acostada a lo largo, el teléfono al costado,
+  // mirándola de lado. Cabeza a la derecha, pies a la izquierda.
+  const arms = test === 'pushup'
+    ? 'M236 40 L236 26 M236 40 L236 54' // brazos extendidos: manos bajo los hombros
+    : 'M234 40 L234 28 L252 28 M234 40 L234 52 L252 52'; // antebrazos apoyados hacia adelante
+  return `<svg viewBox="0 0 326 124" role="img" aria-label="Vista desde arriba: teléfono en horizontal en el suelo, a unos 2,5 a 3 metros, al costado de tu cuerpo, viéndote de lado">
+    <text x="0" y="12" style="font:600 11px var(--font-cd);fill:var(--muted);letter-spacing:.08em">VISTA DESDE ARRIBA</text>
+    <path d="M196 102 L150 30 M214 102 L280 30" fill="none" stroke="var(--accent)" stroke-width="1" stroke-dasharray="4 4"/>
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="256" cy="40" r="8"/>
+      <path d="M248 40 L172 40 M172 40 L160 34 M172 40 L160 46 ${arms}"/>
+    </g>
+    <rect x="192" y="102" width="26" height="12" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M120 40 L120 108 M116 40 L124 40 M116 108 L124 108" stroke="var(--muted)" stroke-width="1"/>
+    <text x="112" y="78" text-anchor="end" style="font:600 13px var(--font-cd);fill:currentColor">2,5–3 m</text>
+  </svg>`;
+}
+
+function openIntro(test, dominio = null) {
+  S.test = test;
+  // Prueba de dominio del árbol: la misma prueba con la cámara, pero con la meta del ejercicio y sin baremos.
+  S.dominio = dominio;
+  const t = TESTS[test];
+  $('intro-kicker').textContent = `${numeroPrueba(t)} · ${t.measures}`;
+  $('intro-title').textContent = t.name;
+  const variant = test === 'pushup' ? (S.profile.sex === 'F' ? ' Según el protocolo CSEP, en mujeres se hace con apoyo de rodillas.' : ' Según el protocolo CSEP, en hombres se hace desde la punta de los pies.') : '';
+  $('intro-sub').textContent = (sostenida(test) ? 'Cuenta los segundos que mantienes la posición correcta.' : 'Cuenta solo las repeticiones completas y con buena técnica.') + variant;
+  $('intro-diagram').innerHTML = placementSVG(test);
+  $('intro-setup').innerHTML = t.setup.map((s, i) => `<li><span class="k">${String(i + 1).padStart(2, '0')}</span><span>${esc(s)}</span></li>`).join('');
+  const { notes } = normsFor(test);
+  $('intro-proto').innerHTML = notes.map((s) => `<li><span class="k" aria-hidden="true">·</span><span>${esc(s)}</span></li>`).join('');
+  $('intro-proto-lbl').textContent = `Protocolo · ${sourceOf(test).short}`;
+  $('intro-measure').textContent = t.measure;
+  $('mode-hint').textContent = '';
+  if (dominio) {
+    $('intro-kicker').textContent = 'Árbol de habilidades · prueba de dominio';
+    $('intro-title').textContent = dominio.nombre;
+    $('intro-sub').textContent = `${textoMeta(dominio)} Si llegas, queda dominado y se desbloquea lo que sigue. No entra en tu evaluación.`;
+    if (t.protocolo) {
+      $('intro-proto').innerHTML = t.protocolo.map((x) => `<li><span class="k" aria-hidden="true">·</span><span>${esc(x)}</span></li>`).join('');
+      $('intro-proto-lbl').textContent = `Protocolo · ${t.fuente}`;
+    }
+  }
+  show('intro');
+}
+
+/** «Meta: 10 repeticiones válidas en una sesión.» (⚖️ las metas las define José, en nucleo/src/arbol.rs). */
+function textoMeta(d) {
+  return d.unidad === 's' ? `Meta: ${d.meta} segundos seguidos con buena técnica.` : `Meta: ${d.meta} repeticiones válidas en una sesión.`;
+}
+
+/** Abre la prueba de dominio de un ejercicio del árbol. */
+function probarDominio(n) {
+  const meta = S.profile.sex === 'F' && n.prueba.metaF ? n.prueba.metaF : n.prueba.meta;
+  openIntro(n.prueba.test, { id: n.id, nombre: n.nombre, ...n.prueba, meta });
+}
+
+/** Opciones del analizador: en el árbol la flexión es siempre desde los pies (las otras variantes son otros ejercicios del árbol). */
+function opcionesAnalizador(test) {
+  return S.dominio && test === 'pushup' ? { variant: 'toes' } : { sex: S.profile.sex };
+}
+
+function sourceOf(test) {
+  try { return classify(test, 0).source; } catch { return { short: '', apa: '', url: '' }; }
+}
+
+return { placementSVG, placementBarraSVG, placementTopSVG, openIntro, textoMeta, probarDominio, opcionesAnalizador, sourceOf };
+})();
+// ---- ui/hoy-pantalla.mjs ----
+__mods["ui/hoy-pantalla"] = (() => {
+/* ====================================================================
+   FitGram — pestañas «Hoy» y «Evaluar».
+   ==================================================================== */
+
+const Ar = __mods["arbol"];
+const { Arbol } = __mods["arbol-pantalla"];
+const Hist = __mods["history"];
+const { diasJugados } = __mods["modo-juego"];
+const { AGE_RANGE, coversAge } = __mods["norms"];
+const { BARRA, ORDER, TESTS } = __mods["pruebas"];
+const { avisoEvaluacion, estadoDelDia, fechaLocal } = __mods["racha"];
+const { deltaAria, deltaChip } = __mods["ui/avance"];
+const { Est, S, classify } = __mods["ui/contexto"];
+const { hasDemoData } = __mods["ui/demo"];
+const { openIntro } = __mods["ui/intro-pantalla"];
+const { profileTag, show } = __mods["ui/navegacion"];
+const { $, esc, mmss } = __mods["utiles"];
+
+function nextPending() { return ORDER.find((t) => !S.results[t]) || null; }
+
+function resultText(test, value) {
+  return TESTS[test].unit === 's' ? `${mmss(value)}` : `${value} rep`;
+}
+
+/** Tarjeta de una prueba en la pantalla de evaluación (con su último resultado, si hay). */
+function tarjetaPrueba(id, next) {
+    const t = TESTS[id], r = S.results[id];
+    let cls = null;
+    if (r) { try { cls = classify(id, r.value, r.profile || S.profile); } catch { cls = null; } }
+    if (cls && !cls.category) cls = null;   // fondos en mujeres: sin baremo publicado
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'card test-card' + (id === next ? ' next' : '');
+    b.innerHTML = `<span class="test-n">${t.n}</span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="test-name">${esc(t.name)}</span><span class="test-q">${esc(t.measures)}</span></span>
+      <span class="test-status">${r ? `<span class="test-val">${esc(resultText(id, r.value))}</span>${cls ? `<span class="chip cat">${esc(cls.category.label)}</span>` : ''}${deltaChip(id)}` : `<span class="test-val muted" style="font-size:18px">${t.equipment ? esc(t.equipment) : 'Pendiente'}</span>`}</span>`;
+    b.setAttribute('aria-label', `${t.name}: ${r ? resultText(id, r.value) + (cls ? ', ' + cls.category.label : '') + deltaAria(id) : 'pendiente'}`);
+    b.addEventListener('click', () => openIntro(id));
+    return b;
+}
+
+function renderHub() {
+  const list = $('test-list');
+  list.innerHTML = '';
+  const next = nextPending();
+  for (const id of ORDER) list.appendChild(tarjetaPrueba(id, next));
+  const barra = $('test-list-barra');
+  barra.innerHTML = '';
+  for (const id of BARRA) barra.appendChild(tarjetaPrueba(id, null));
+  const done = ORDER.filter((t) => S.results[t]).length;
+  $('hub-title').textContent = done === 3 ? 'Tu evaluación · completa' : 'Tu evaluación';
+  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
+  $('hub-eval').textContent = aviso.texto;
+  $('hub-eval').classList.toggle('toca', aviso.toca && done > 0);
+  const sinTabla = S.profile.age != null && !coversAge(S.profile.age);
+  $('hub-sub').textContent = `${profileTag()}. ${sinTabla ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años: verás el conteo, no la categoría.` : hasDemoData() ? 'Estás viendo datos de demostración.' : done === 3 ? 'Puedes repetir cualquier prueba cuando quieras.' : '3 pruebas. Descansa lo que necesites entre una y otra.'}`;
+  const btn = $('btn-hub');
+  btn.textContent = next ? `${done ? 'Continuar' : 'Comenzar'} · ${TESTS[next].short}` : 'Ver mi estado de forma';
+  btn.onclick = () => (next ? openIntro(next) : show('profile'));
+}
+
+/** Pestaña Hoy: lo del día (juego y racha), el próximo paso del árbol y si toca evaluarse. */
+function renderHoy() {
+  const dia = estadoDelDia(diasJugados(), fechaLocal());
+  $('hoy-titulo').textContent = dia.titulo;
+  $('hoy-detalle').textContent = dia.detalle;
+  const dom = Est.arbol.leer(), arb = Ar.resumen(dom);
+  // El próximo ejercicio por dominar: el primero disponible de la rama que se estaba mirando, si no de cualquiera.
+  const ramas = [Arbol.rama, ...Object.keys(Ar.RAMAS).filter((r) => r !== Arbol.rama)];
+  let sig = null;
+  for (const r of ramas) { sig = Ar.nodosDeRama(r).find((n) => Ar.estado(n.id, dom) === 'disponible'); if (sig) break; }
+  $('hoy-reto-titulo').textContent = sig ? `Siguiente: ${sig.nombre}` : 'Tu árbol de habilidades';
+  $('hoy-arbol').textContent = `${sig?.meta ? `Meta: ${sig.meta}. ` : ''}Llevas ${arb.hechos} de ${arb.total} ejercicios dominados.`;
+  const done = ORDER.filter((t) => S.results[t]).length;
+  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
+  $('hoy-eval').textContent = done ? aviso.texto : 'Todavía no te evalúas. Son 3 pruebas, unos 10 minutos.';
+  $('btn-hoy-eval').classList.toggle('toca', aviso.toca && done > 0);
+  $('hub-hoy-sub').textContent = dia.jugoHoy ? 'Ya entrenaste hoy.' : 'Entrena unos minutos con el juego. La evaluación es cada cierto tiempo.';
+  // El juego es un prototipo: se puede ocultar desde Ajustes (por ejemplo, para el pitch) sin publicar otra versión.
+  $('btn-open-game').hidden = !S.settings.mostrarJuego;
+  $('btn-entrenar-juego').hidden = !S.settings.mostrarJuego;
+}
+
+return { nextPending, resultText, tarjetaPrueba, renderHub, renderHoy };
+})();
+// ---- telarana.mjs ----
+__mods["telarana"] = (() => {
+/* ====================================================================
+   FitGram — gráfico de telaraña del perfil (26-nov-2026; al equipo le gustó
+   en la presentación).
+
+   Solo datos reales de la persona, nada inventado:
+   - Brazos, Piernas y Core: la posición (0–100) de flexiones, sentadillas y
+     plancha en su tabla de referencia.
+   - Técnica: el porcentaje de repeticiones válidas en flexiones y sentadillas.
+   Se superpone la evaluación anterior (la penúltima medición de cada prueba)
+   para ver el avance.
+
+   Módulo puro (sin DOM): arma los datos y el SVG. No toca el conteo.
+   ==================================================================== */
+
+const EJES = Object.freeze([
+  { clave: 'brazos', nombre: 'Brazos', prueba: 'pushup' },
+  { clave: 'piernas', nombre: 'Piernas', prueba: 'squat' },
+  { clave: 'core', nombre: 'Core', prueba: 'plank' },
+  { clave: 'tecnica', nombre: 'Técnica', prueba: null },
+]);
+
+const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+
+/** Valores de los ejes para un conjunto de resultados {pushup, squat, plank} (cualquiera puede faltar). */
+function valoresDe(res, clasificar) {
+  const v = {};
+  for (const e of EJES) {
+    if (!e.prueba) continue;
+    const r = res[e.prueba];
+    let pos = null;
+    if (r) {
+      try { pos = clasificar(e.prueba, r)?.position ?? null; } catch { pos = null; }
+    }
+    v[e.clave] = fin(pos) ? Math.max(0, Math.min(100, pos)) : null;
+  }
+  let validas = 0, total = 0;
+  for (const t of ['pushup', 'squat']) {
+    const r = res[t];
+    if (r && fin(r.value)) { validas += r.value; total += r.value + (fin(r.invalid) ? r.invalid : 0); }
+  }
+  v.tecnica = total > 0 ? Math.round((100 * validas) / total) : null;
+  return v;
+}
+
+/**
+ * Datos de la telaraña a partir del historial.
+ * @param {Record<string, Array<object>>} historial resultados por prueba, del más viejo al más nuevo
+ * @param {(prueba: string, resultado: object) => {position:number}|null} clasificar posición en la tabla de referencia
+ * @returns {{ejes: string[], actual: Array<number|null>, anterior: Array<number>|null}|null} null si hay menos de 3 ejes con dato
+ */
+function datosTelarana(historial, clasificar) {
+  const ultimo = {}, previo = {};
+  for (const t of ['pushup', 'squat', 'plank']) {
+    const arr = historial?.[t] || [];
+    ultimo[t] = arr[arr.length - 1] || null;
+    previo[t] = arr.length >= 2 ? arr[arr.length - 2] : null;
+  }
+  const a = valoresDe(ultimo, clasificar);
+  const actual = EJES.map((e) => a[e.clave]);
+  if (actual.filter((x) => x != null).length < 3) return null;
+  // La anterior solo si cada eje con dato hoy también lo tenía antes: si no, la comparación engañaría.
+  const conPrevio = Object.fromEntries(['pushup', 'squat', 'plank'].map((t) => [t, previo[t] || null]));
+  const p = valoresDe(conPrevio, clasificar);
+  const anteriorCompleta = EJES.every((e, i) => actual[i] == null || p[e.clave] != null);
+  const hayPrevio = Object.values(previo).some(Boolean);
+  return { ejes: EJES.map((e) => e.nombre), actual, anterior: hayPrevio && anteriorCompleta ? EJES.map((e) => p[e.clave] ?? 0) : null };
+}
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/**
+ * SVG de la telaraña. Los colores salen de variables CSS de la app (--accent, --muted, --line).
+ * @param {{ejes: string[], actual: Array<number|null>, anterior: Array<number>|null}} d
+ * @param {{tam?: number, titulo?: string}} [o]
+ * @returns {string}
+ */
+function svgTelarana(d, o = {}) {
+  const tam = o.tam || 300, c = tam / 2, r = tam * 0.36, n = d.ejes.length;
+  const punto = (i, v) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / n, k = (r * (v ?? 0)) / 100;
+    return [c + k * Math.cos(a), c + k * Math.sin(a)];
+  };
+  const poli = (vals) => vals.map((v, i) => punto(i, v).map((x) => x.toFixed(1)).join(',')).join(' ');
+  // Margen a los lados para las etiquetas de los ejes horizontales ("Técnica 97", "Piernas 63").
+  const partes = [`<svg viewBox="-62 -8 ${tam + 124} ${tam + 16}" role="img" aria-label="${esc(o.titulo || 'Perfil por áreas')}" class="telarana">`];
+  for (const nivel of [25, 50, 75, 100]) {
+    partes.push(`<polygon points="${poli(Array(n).fill(nivel))}" fill="none" stroke="var(--line)" stroke-width="1"/>`);
+  }
+  for (let i = 0; i < n; i++) {
+    const [x, y] = punto(i, 100);
+    partes.push(`<line x1="${c}" y1="${c}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`);
+  }
+  if (d.anterior) {
+    partes.push(`<polygon points="${poli(d.anterior)}" fill="var(--muted)" fill-opacity="0.18" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3"/>`);
+  }
+  partes.push(`<polygon points="${poli(d.actual)}" fill="var(--accent)" fill-opacity="0.32" stroke="var(--accent)" stroke-width="2.5"/>`);
+  for (let i = 0; i < n; i++) {
+    if (d.actual[i] == null) continue;
+    const [x, y] = punto(i, d.actual[i]);
+    partes.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--accent)"/>`);
+  }
+  for (let i = 0; i < n; i++) {
+    const [x, y] = punto(i, 128);
+    const ancla = Math.abs(x - c) < 4 ? 'middle' : x > c ? 'start' : 'end';
+    const val = d.actual[i] == null ? '—' : String(Math.round(d.actual[i]));
+    partes.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${ancla}" dominant-baseline="middle" font-size="16" fill="var(--ink)"><tspan font-weight="600">${esc(d.ejes[i])}</tspan><tspan fill="var(--muted)"> ${val}</tspan></text>`);
+  }
+  partes.push('</svg>');
+  return partes.join('');
+}
+
+return { EJES, datosTelarana, svgTelarana };
+})();
+// ---- ui/perfil-pantalla.mjs ----
+__mods["ui/perfil-pantalla"] = (() => {
+/* ====================================================================
+   FitGram — pestaña «Perfil»: historial, telaraña y exportar.
+   ==================================================================== */
+
+const { clasificar } = __mods["dominio/clasificacion"];
+const { AGE_RANGE, coversAge, fitnessProfile } = __mods["norms"];
+const { ORDER, TESTS, TODAS } = __mods["pruebas"];
+const { datosTelarana, svgTelarana } = __mods["telarana"];
+const { dateLabel, renderProgress } = __mods["ui/avance"];
+const { S, classify } = __mods["ui/contexto"];
+const { nextPending, resultText } = __mods["ui/hoy-pantalla"];
+const { openIntro, sourceOf } = __mods["ui/intro-pantalla"];
+const { profileTag, show } = __mods["ui/navegacion"];
+const { $, clamp, esc } = __mods["utiles"];
+
+function renderProfile() {
+  const parts = {};
+  for (const t of ORDER) {
+    const r = S.results[t];
+    if (r) { try { parts[t] = classify(t, r.value, r.profile || S.profile); } catch { parts[t] = null; } }
+  }
+  const prof = fitnessProfile({ pushup: parts.pushup || null, squat: parts.squat || null, plank: parts.plank || null });
+  const done = Object.values(parts).filter(Boolean).length;
+  $('prof-sub').textContent = `${profileTag()}. ${done ? `${done} de 3 pruebas hechas.` : 'Todavía no haces ninguna prueba.'}`;
+  const ov = $('prof-overall');
+  if (prof?.position == null) {
+    const fuera = S.profile.age != null && !coversAge(S.profile.age);
+    ov.innerHTML = `<div class="lbl">Índice FitGram</div><p style="margin:0">${fuera
+      ? `Los baremos van de ${AGE_RANGE.min} a ${AGE_RANGE.max} años. Con ${S.profile.age} no hay tabla, así que no hay índice; abajo están tus resultados en bruto.`
+      : 'Completa al menos una prueba para ver dónde te ubicas.'}</p>`;
+  } else {
+    const bands = ['Muy bajo', 'Bajo', 'Medio', 'Alto', 'Muy alto'];
+    ov.innerHTML = `<div class="lbl">Índice FitGram${done < 3 ? ` · con ${done} de 3 pruebas` : ''}</div>
+      <div class="overall-top"><span class="overall-val">${prof.position}<span class="result-unit">/100</span></span><span class="overall-lbl">${esc(prof.label)}</span></div>
+      <div class="scale" aria-hidden="true"><div class="track">${bands.map(() => '<i></i>').join('')}</div><div class="pin" style="left:${clamp(prof.position, 0, 100)}%"></div></div>
+      <div class="scale-lbls" aria-hidden="true">${bands.map((b) => `<span>${b}</span>`).join('')}</div>`;
+  }
+  renderTelarana();
+  $('prof-rows').innerHTML = ORDER.map((t) => {
+    const T = TESTS[t], r = S.results[t], c = parts[t];
+    const meter = c ? `<div class="meter">${Array.from({ length: c.category.of }, (_, i) => `<i class="${i <= c.category.index ? 'on' : ''}"></i>`).join('')}</div><div class="lbl" style="font-size:12px;text-align:center;color:var(--ink)">${esc(c.category.label)}</div>` : '<div class="lbl" style="font-size:12px;text-align:center">Pendiente</div>';
+    return `<div class="prof-row"><div style="min-width:0"><div style="font-weight:600">${esc(T.name)}</div><div class="small muted">${esc(T.measures)}${c ? ` · ${esc(c.source.short)}` : ''}</div></div><div class="prof-val">${r ? esc(resultText(t, r.value)) : '—'}</div><div style="display:flex;flex-direction:column;gap:4px">${meter}</div></div>`;
+  }).join('');
+  $('prof-note').textContent = prof?.note || 'Índice exploratorio de FitGram: promedia posiciones de baremos distintos; no es un puntaje validado.';
+  const srcs = ORDER.map((t) => sourceOf(t)).filter((s) => s.apa);
+  $('prof-src').innerHTML = srcs.map((s) => `<div style="margin-bottom:8px">${esc(s.apa)} ${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>` : ''}</div>`).join('');
+  renderProgress();
+  renderHistList();
+  $('btn-prof-eval').textContent = nextPending() ? `Seguir · ${TESTS[nextPending()].short}` : 'Repetir una prueba';
+  $('btn-prof-eval').onclick = () => (nextPending() ? openIntro(nextPending()) : show('hub'));
+}
+
+/** Telaraña del perfil: brazos, piernas, core y técnica, con la evaluación anterior punteada (solo datos reales). */
+function renderTelarana() {
+  const clasificar = (t, r) => classify(t, r.value, r.profile || S.profile);
+  const d = datosTelarana(S.history, clasificar);
+  $('prof-radar').hidden = !d;
+  if (!d) return;
+  $('prof-radar-svg').innerHTML = svgTelarana(d, { titulo: 'Tu perfil por áreas, de 0 a 100' });
+  $('prof-radar-ley').textContent = (d.anterior ? 'Relleno: tu última evaluación. Punteado: la anterior. ' : '')
+    + 'Brazos, piernas y core: tu posición en cada tabla (0 a 100). Técnica: el porcentaje de repeticiones válidas.';
+}
+
+/** Todas las mediciones guardadas, la más nueva primero, con su botón de borrar (HU-38). */
+function renderHistList() {
+  const rows = [];
+  for (const t of TODAS) for (const r of S.history?.[t] || []) rows.push({ t, r });
+  rows.sort((a, b) => String(b.r.date).localeCompare(String(a.r.date)));
+  $('prof-hist-list').innerHTML = rows.length
+    ? rows.map(({ t, r }) => `<div class="prof-row" style="grid-template-columns:1fr auto auto">
+        <div style="min-width:0"><div style="font-weight:600">${esc(TESTS[t].short)}</div><div class="small muted">${esc(dateLabel(r.date))}</div></div>
+        <div class="prof-val">${esc(resultText(t, r.value))}</div>
+        <button class="icon-btn" type="button" data-del-test="${esc(t)}" data-del-date="${esc(r.date)}" aria-label="Borrar ${esc(TESTS[t].short)} del ${esc(dateLabel(r.date))}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>`).join('')
+    : '<p class="small muted" style="margin:0">Todavía no hay mediciones guardadas.</p>';
+  $('btn-exp-csv').disabled = $('btn-exp-json').disabled = !rows.length;
+}
+
+function describeForCsv(t, r) {
+  let c = null;
+  try { c = classify(t, r.value, r.profile || S.profile); } catch { c = null; }
+  return { unidad: TESTS[t].unit === 's' ? 's' : 'rep', categoria: c?.category.label || '', tabla: c ? c.source.short : '', banda: c ? (t === 'plank' ? 'universitarios' : c.band || '') : '' };
+}
+
+return { renderProfile, renderTelarana, renderHistList, describeForCsv };
+})();
 // ---- validation.mjs ----
 __mods["validation"] = (() => {
 /* ====================================================================
@@ -8629,344 +9291,24 @@ function bindValid() {
 
 return { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, ultimaCorrida, downloadText, stamp, VALID_KEY, VALID_EXPORT_KEY };
 })();
-// ---- app.mjs ----
-__mods["app"] = (() => {
-// FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
-// build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
-const { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips, fitnessProfile } = __mods["norms"];
-const { datosTelarana, svgTelarana } = __mods["telarana"];
-const { H36M, View3D } = __mods["skeleton"];
-const Hist = __mods["history"];
-const Val = __mods["validation"];
+// ---- ui/resultado-pantalla.mjs ----
+__mods["ui/resultado-pantalla"] = (() => {
+/* ====================================================================
+   FitGram — pantalla de resultado: categoría, revisión del video y guardar.
+   ==================================================================== */
+
 const Cal = __mods["calidad"];
-const { createTiltEstimator } = __mods["orientation"];
-const { Sensors } = __mods["sensors"];
-const { esqueletoParaCompartir, visor3dHtml, elegirFormatoVideo, nombreArchivo } = __mods["compartir"];
-const { cameraErrorMessage } = __mods["camara-errores"];
-const { URLS, Engine } = __mods["motor"];
-const { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT, sostenida } = __mods["pruebas"];
-const { $, esc, num, mmss, clamp, sexLabel } = __mods["utiles"];
-const { Voice, Sound, WakeLock } = __mods["sonido"];
-const { esTelefono, waitFor, openCameraStream } = __mods["camara"];
-const { Game, conectarJuego, diasJugados } = __mods["modo-juego"];
-const { estadoDelDia, avisoEvaluacion, fechaLocal } = __mods["racha"];
-const Ar = __mods["arbol"];
-const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
-const { crearAlmacen } = __mods["infra/almacen"];
-const { crearCliente } = __mods["infra/servidor"];
-const { crearEstado } = __mods["aplicacion/estado"];
-const { crearCuenta } = __mods["aplicacion/cuenta"];
-const { Runner, conectarCorredor } = __mods["ui/corredor"];
-const { conectarCuenta, bindCuenta, pedirSync, cancelarSync } = __mods["ui/cuenta-pantalla"];
-const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
+const { elegirFormatoVideo } = __mods["compartir"];
+const { clasificar, normsFor } = __mods["dominio/clasificacion"];
 const { AGE_RANGE, coversAge } = __mods["norms"];
-/* ------------------------------------------------------------------ configuración */
-
-
-
-/** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
-function modeloEfectivo() {
-  const m = S.settings.model;
-  return m === 'lite' || m === 'full' ? m : esTelefono() || S.settings.autoLento ? 'lite' : 'full';
-}
-
-/* ------------------------------------------------------------------ utilidades */
-
-/* ------------------------------------------------------------------ voz y sonido */
-
-/* ------------------------------------------------------------------ motor de pose (MediaPipe Tasks Vision) */
-
-/* ------------------------------------------------------------------ estado */
-
-// El estado y su guardado viven en aplicacion/estado.mjs; la cuenta, en aplicacion/cuenta.mjs. Aquí solo se arman
-// con los adaptadores reales (localStorage, fetch).
-const almacen = crearAlmacen();
-const Est = crearEstado(almacen, TODAS);
-const S = Est.S;
-S.valid = loadValid(); // mediciones del modo validación, en su propia llave
-const Cuenta = crearCuenta(almacen, crearCliente);
-
-/* ------------------------------------------------------------------ clasificación */
-
-function classify(test, value, profile = S.profile) {
-  const { age, sex } = profile;
-  if (test === 'pushup') return classifyPushups({ age, sex, reps: value });
-  if (test === 'squat') return classifySquats({ age, sex, reps: value });
-  if (test === 'pullup') return classifyPullups({ age, sex, reps: value });
-  if (test === 'dip') return classifyDips({ age, sex, reps: value });
-  if (test === 'plank') return classifyPlank({ age, sex, seconds: value });
-  return null;   // plancha lateral y puente: sin baremo por edad y sexo
-}
-
-
-function normsFor(test) {
-  const n = NORMS?.[test] || NORMS?.tests?.[test] || {};
-  const notes = n.protocol || n.protocolNotes || n.notes || n.protocol_notes || [];
-  const caveat = n.caveat || n.caveats || '';
-  return { notes: Array.isArray(notes) ? notes : [String(notes)], caveat: Array.isArray(caveat) ? caveat.join(' ') : caveat };
-}
-
-/* ------------------------------------------------------------------ navegación */
-
-const SCREENS = ['onb', 'hoy', 'hub', 'intro', 'run', 'result', 'profile', 'valid', 'game', 'arbol'];
-
-function show(name) {
-  if (S.screen === 'run' && name !== 'run') Runner.teardown();
-  S.screen = name;
-  document.body.classList.toggle('run-mode', name === 'run');
-  if (name !== 'game') document.body.classList.remove('jugando');
-  for (const s of SCREENS) $(`scr-${s}`).hidden = s !== name;
-  const inApp = name !== 'onb' && name !== 'run';
-  $('tabs').hidden = !inApp;
-  for (const b of $('tabs').querySelectorAll('button')) {
-    // Cada pantalla marca la pestaña a la que pertenece (el juego, la de donde se abrió).
-    const de = { intro: S.dominio ? 'arbol' : 'hub', result: S.dominio ? 'arbol' : 'hub', run: 'hub', game: S.volverA || 'hoy' }[name] ?? name;
-    const cur = b.dataset.tab === de;
-    if (cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  }
-  const t = S.test ? TESTS[S.test] : null;
-  $('stand-bar').hidden = !S.stand || name === 'run';
-  $('head-right').textContent = name === 'onb' ? (S.stand ? 'Modo stand' : `${AGE_RANGE.min} a ${AGE_RANGE.max} años`)
-    : (name === 'intro' || name === 'run' || name === 'result') && t ? numeroPrueba(t) : profileTag();
-  window.scrollTo(0, 0);
-  if (name === 'hoy') renderHoy();
-  if (name === 'hub') renderHub();
-  if (name === 'arbol') Arbol.render();
-  if (name === 'hoy' || name === 'arbol') S.volverA = name;
-  if (name === 'profile') renderProfile();
-  if (name === 'valid') renderValid();
-  if (name !== 'game') Game.teardown();
-}
-
-function profileTag() {
-  const p = S.profile;
-  return p.age && p.sex ? `${p.age} años · ${sexLabel(p.sex)}` : '';
-}
-
-/* ------------------------------------------------------------------ bienvenida */
-
-function renderOnb() {
-  const ages = $('age-pills');
-  ages.innerHTML = '';
-  // El rango sale de un solo lugar (AGE_RANGE en norms.mjs): botones y textos lo leen de ahí.
-  for (const el of document.querySelectorAll('.age-range')) el.textContent = `${AGE_RANGE.min} a ${AGE_RANGE.max}`;
-  for (let a = AGE_RANGE.min; a <= AGE_RANGE.max; a++) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'pill'; b.textContent = String(a);
-    b.setAttribute('aria-pressed', String(S.profile.age === a));
-    b.addEventListener('click', () => { S.profile.age = a; renderOnb(); });
-    ages.appendChild(b);
-  }
-  const sexes = $('sex-pills');
-  sexes.innerHTML = '';
-  for (const [k, l] of [['F', 'Mujer'], ['M', 'Hombre']]) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'pill'; b.textContent = l;
-    b.setAttribute('aria-pressed', String(S.profile.sex === k));
-    b.addEventListener('click', () => { S.profile.sex = k; renderOnb(); });
-    sexes.appendChild(b);
-  }
-  // Bienvenida: solo la primera vez (HU-05). Después vive en Ajustes.
-  $('onb-welcome').hidden = !!S.settings.welcomed || S.stand;
-  $('onb-other').hidden = !S.stand;
-  if (S.stand) {
-    const inp = $('onb-age-num');
-    const fuera = S.profile.age != null && !coversAge(S.profile.age);
-    if (document.activeElement !== inp) inp.value = fuera ? String(S.profile.age) : '';
-  }
-  const ok = !!(S.profile.age && S.profile.sex);
-  $('btn-onb').disabled = !ok;
-  $('onb-hint').textContent = !S.profile.age ? 'Elige tu edad.'
-    : !S.profile.sex ? 'Elige tu sexo para usar la tabla correcta.'
-      : !coversAge(S.profile.age) ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años no hay tabla: vas a ver el conteo, no la categoría.`
-        : '';
-}
-
-/* ------------------------------------------------------------------ hub */
-
-function nextPending() { return ORDER.find((t) => !S.results[t]) || null; }
-
-function resultText(test, value) {
-  return TESTS[test].unit === 's' ? `${mmss(value)}` : `${value} rep`;
-}
-
-/** «Prueba 02 de 03» para la evaluación base; las de barra son opcionales y van aparte: «Con barra · opcional». */
-function numeroPrueba(t) {
-  return t.equipment ? 'Con barra · opcional' : `Prueba ${t.n} de 03`;
-}
-
-/** Tarjeta de una prueba en la pantalla de evaluación (con su último resultado, si hay). */
-function tarjetaPrueba(id, next) {
-    const t = TESTS[id], r = S.results[id];
-    let cls = null;
-    if (r) { try { cls = classify(id, r.value, r.profile || S.profile); } catch { cls = null; } }
-    if (cls && !cls.category) cls = null;   // fondos en mujeres: sin baremo publicado
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'card test-card' + (id === next ? ' next' : '');
-    b.innerHTML = `<span class="test-n">${t.n}</span>
-      <span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="test-name">${esc(t.name)}</span><span class="test-q">${esc(t.measures)}</span></span>
-      <span class="test-status">${r ? `<span class="test-val">${esc(resultText(id, r.value))}</span>${cls ? `<span class="chip cat">${esc(cls.category.label)}</span>` : ''}${deltaChip(id)}` : `<span class="test-val muted" style="font-size:18px">${t.equipment ? esc(t.equipment) : 'Pendiente'}</span>`}</span>`;
-    b.setAttribute('aria-label', `${t.name}: ${r ? resultText(id, r.value) + (cls ? ', ' + cls.category.label : '') + deltaAria(id) : 'pendiente'}`);
-    b.addEventListener('click', () => openIntro(id));
-    return b;
-}
-
-function renderHub() {
-  const list = $('test-list');
-  list.innerHTML = '';
-  const next = nextPending();
-  for (const id of ORDER) list.appendChild(tarjetaPrueba(id, next));
-  const barra = $('test-list-barra');
-  barra.innerHTML = '';
-  for (const id of BARRA) barra.appendChild(tarjetaPrueba(id, null));
-  const done = ORDER.filter((t) => S.results[t]).length;
-  $('hub-title').textContent = done === 3 ? 'Tu evaluación · completa' : 'Tu evaluación';
-  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
-  $('hub-eval').textContent = aviso.texto;
-  $('hub-eval').classList.toggle('toca', aviso.toca && done > 0);
-  const sinTabla = S.profile.age != null && !coversAge(S.profile.age);
-  $('hub-sub').textContent = `${profileTag()}. ${sinTabla ? `Fuera de ${AGE_RANGE.min} a ${AGE_RANGE.max} años: verás el conteo, no la categoría.` : hasDemoData() ? 'Estás viendo datos de demostración.' : done === 3 ? 'Puedes repetir cualquier prueba cuando quieras.' : '3 pruebas. Descansa lo que necesites entre una y otra.'}`;
-  const btn = $('btn-hub');
-  btn.textContent = next ? `${done ? 'Continuar' : 'Comenzar'} · ${TESTS[next].short}` : 'Ver mi estado de forma';
-  btn.onclick = () => (next ? openIntro(next) : show('profile'));
-}
-
-/** Pestaña Hoy: lo del día (juego y racha), el próximo paso del árbol y si toca evaluarse. */
-function renderHoy() {
-  const dia = estadoDelDia(diasJugados(), fechaLocal());
-  $('hoy-titulo').textContent = dia.titulo;
-  $('hoy-detalle').textContent = dia.detalle;
-  const dom = Est.arbol.leer(), arb = Ar.resumen(dom);
-  // El próximo ejercicio por dominar: el primero disponible de la rama que se estaba mirando, si no de cualquiera.
-  const ramas = [Arbol.rama, ...Object.keys(Ar.RAMAS).filter((r) => r !== Arbol.rama)];
-  let sig = null;
-  for (const r of ramas) { sig = Ar.nodosDeRama(r).find((n) => Ar.estado(n.id, dom) === 'disponible'); if (sig) break; }
-  $('hoy-reto-titulo').textContent = sig ? `Siguiente: ${sig.nombre}` : 'Tu árbol de habilidades';
-  $('hoy-arbol').textContent = `${sig?.meta ? `Meta: ${sig.meta}. ` : ''}Llevas ${arb.hechos} de ${arb.total} ejercicios dominados.`;
-  const done = ORDER.filter((t) => S.results[t]).length;
-  const aviso = avisoEvaluacion(done ? Hist.dueInfo(S.history, ORDER) : null);
-  $('hoy-eval').textContent = done ? aviso.texto : 'Todavía no te evalúas. Son 3 pruebas, unos 10 minutos.';
-  $('btn-hoy-eval').classList.toggle('toca', aviso.toca && done > 0);
-  $('hub-hoy-sub').textContent = dia.jugoHoy ? 'Ya entrenaste hoy.' : 'Entrena unos minutos con el juego. La evaluación es cada cierto tiempo.';
-  // El juego es un prototipo: se puede ocultar desde Ajustes (por ejemplo, para el pitch) sin publicar otra versión.
-  $('btn-open-game').hidden = !S.settings.mostrarJuego;
-  $('btn-entrenar-juego').hidden = !S.settings.mostrarJuego;
-}
-
-/* ------------------------------------------------------------------ introducción */
-
-function placementSVG(test) {
-  // Flexiones y plancha: vista desde arriba. De costado, el teléfono quedaba
-  // alineado con los pies y parecía que la cámara miraba a la persona desde atrás.
-  if (['pullup', 'dip', 'hang'].includes(test)) return placementBarraSVG(test);
-  if (test !== 'squat' && test !== 'wallpush') return placementTopSVG(test);
-  // Sentadillas: vista de costado, teléfono en el suelo a la izquierda.
-  const person = `<circle cx="262" cy="26" r="8"/><path d="M262 34 L262 68 M262 42 L284 42 M262 68 L264 86 L262 104 L274 104 M262 68 L258 86 L256 104 L268 104"/>`; // de pie, de perfil, brazos al frente
-  const phone = TESTS[test].landscape
-    ? '<rect x="14" y="90" width="26" height="14" fill="none" stroke="currentColor" stroke-width="1.5"/>'
-    : '<rect x="22" y="78" width="12" height="26" fill="none" stroke="currentColor" stroke-width="1.5"/>';
-  return `<svg viewBox="0 0 326 124" role="img" aria-label="Teléfono ${TESTS[test].landscape ? 'en horizontal' : 'en vertical'} en el suelo, a unos 2,5 a 3 metros, viéndote de lado">
-    <line x1="0" y1="104" x2="326" y2="104" stroke="currentColor" stroke-width="1"/>
-    ${phone}
-    <path d="M34 86 L300 0 M34 98 L292 106" fill="none" stroke="var(--accent)" stroke-width="1" stroke-dasharray="4 4"/>
-    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${person}</g>
-    <path d="M34 116 L262 116 M34 112 L34 120 M262 112 L262 120" stroke="var(--muted)" stroke-width="1"/>
-    <text x="148" y="112" text-anchor="middle" style="font:600 13px var(--font-cd);fill:currentColor">2,5–3 m</text>
-  </svg>`;
-}
-
-/**
- * Pruebas con barra: vista de costado, teléfono en vertical a la altura de la cintura (sobre un apoyo), a 2,5–3 m.
- * Dominadas: colgado de la barra fija. Fondos: en el apoyo de las paralelas.
- */
-function placementBarraSVG(test) {
-  const persona = test !== 'dip'
-    // barra fija con sus postes y la persona colgada, brazos estirados arriba
-    ? `<path d="M226 8 L300 8 M232 8 L232 104 M294 8 L294 104" stroke-width="1.4"/>
-       <circle cx="263" cy="30" r="7"/><path d="M257 8 L259 26 M269 8 L267 26 M263 37 L263 70 M263 70 L265 88 L263 100"/>`
-    // paralelas con sus patas y la persona apoyada, brazos estirados abajo, rodillas dobladas
-    : `<path d="M222 58 L304 58 M230 58 L230 104 M296 58 L296 104" stroke-width="1.4"/>
-       <circle cx="263" cy="22" r="7"/><path d="M263 29 L263 62 M263 36 L259 58 M263 36 L267 58 M263 62 L256 80 L244 86"/>`;
-  return `<svg viewBox="0 0 326 124" role="img" aria-label="Teléfono en vertical a la altura de la cintura, a unos 2,5 a 3 metros, viéndote de lado ${test === 'pullup' ? 'colgado de la barra' : 'en las paralelas'}">
-    <line x1="0" y1="104" x2="326" y2="104" stroke="currentColor" stroke-width="1"/>
-    <path d="M24 104 L24 66 M14 104 L34 104" stroke="var(--muted)" stroke-width="1.5"/>
-    <rect x="18" y="48" width="12" height="20" fill="none" stroke="currentColor" stroke-width="1.5"/>
-    <path d="M30 54 L222 0 M30 62 L222 108" fill="none" stroke="var(--accent)" stroke-width="1" stroke-dasharray="4 4"/>
-    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${persona}</g>
-    <path d="M24 116 L263 116 M24 112 L24 120 M263 112 L263 120" stroke="var(--muted)" stroke-width="1"/>
-    <text x="144" y="112" text-anchor="middle" style="font:600 13px var(--font-cd);fill:currentColor">2,5–3 m</text>
-  </svg>`;
-}
-
-function placementTopSVG(test) {
-  // Vista desde arriba: la persona acostada a lo largo, el teléfono al costado,
-  // mirándola de lado. Cabeza a la derecha, pies a la izquierda.
-  const arms = test === 'pushup'
-    ? 'M236 40 L236 26 M236 40 L236 54' // brazos extendidos: manos bajo los hombros
-    : 'M234 40 L234 28 L252 28 M234 40 L234 52 L252 52'; // antebrazos apoyados hacia adelante
-  return `<svg viewBox="0 0 326 124" role="img" aria-label="Vista desde arriba: teléfono en horizontal en el suelo, a unos 2,5 a 3 metros, al costado de tu cuerpo, viéndote de lado">
-    <text x="0" y="12" style="font:600 11px var(--font-cd);fill:var(--muted);letter-spacing:.08em">VISTA DESDE ARRIBA</text>
-    <path d="M196 102 L150 30 M214 102 L280 30" fill="none" stroke="var(--accent)" stroke-width="1" stroke-dasharray="4 4"/>
-    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="256" cy="40" r="8"/>
-      <path d="M248 40 L172 40 M172 40 L160 34 M172 40 L160 46 ${arms}"/>
-    </g>
-    <rect x="192" y="102" width="26" height="12" fill="none" stroke="currentColor" stroke-width="1.5"/>
-    <path d="M120 40 L120 108 M116 40 L124 40 M116 108 L124 108" stroke="var(--muted)" stroke-width="1"/>
-    <text x="112" y="78" text-anchor="end" style="font:600 13px var(--font-cd);fill:currentColor">2,5–3 m</text>
-  </svg>`;
-}
-
-function openIntro(test, dominio = null) {
-  S.test = test;
-  // Prueba de dominio del árbol: la misma prueba con la cámara, pero con la meta del ejercicio y sin baremos.
-  S.dominio = dominio;
-  const t = TESTS[test];
-  $('intro-kicker').textContent = `${numeroPrueba(t)} · ${t.measures}`;
-  $('intro-title').textContent = t.name;
-  const variant = test === 'pushup' ? (S.profile.sex === 'F' ? ' Según el protocolo CSEP, en mujeres se hace con apoyo de rodillas.' : ' Según el protocolo CSEP, en hombres se hace desde la punta de los pies.') : '';
-  $('intro-sub').textContent = (sostenida(test) ? 'Cuenta los segundos que mantienes la posición correcta.' : 'Cuenta solo las repeticiones completas y con buena técnica.') + variant;
-  $('intro-diagram').innerHTML = placementSVG(test);
-  $('intro-setup').innerHTML = t.setup.map((s, i) => `<li><span class="k">${String(i + 1).padStart(2, '0')}</span><span>${esc(s)}</span></li>`).join('');
-  const { notes } = normsFor(test);
-  $('intro-proto').innerHTML = notes.map((s) => `<li><span class="k" aria-hidden="true">·</span><span>${esc(s)}</span></li>`).join('');
-  $('intro-proto-lbl').textContent = `Protocolo · ${sourceOf(test).short}`;
-  $('intro-measure').textContent = t.measure;
-  $('mode-hint').textContent = '';
-  if (dominio) {
-    $('intro-kicker').textContent = 'Árbol de habilidades · prueba de dominio';
-    $('intro-title').textContent = dominio.nombre;
-    $('intro-sub').textContent = `${textoMeta(dominio)} Si llegas, queda dominado y se desbloquea lo que sigue. No entra en tu evaluación.`;
-    if (t.protocolo) {
-      $('intro-proto').innerHTML = t.protocolo.map((x) => `<li><span class="k" aria-hidden="true">·</span><span>${esc(x)}</span></li>`).join('');
-      $('intro-proto-lbl').textContent = `Protocolo · ${t.fuente}`;
-    }
-  }
-  show('intro');
-}
-
-/** «Meta: 10 repeticiones válidas en una sesión.» (⚖️ las metas las define José, en nucleo/src/arbol.rs). */
-function textoMeta(d) {
-  return d.unidad === 's' ? `Meta: ${d.meta} segundos seguidos con buena técnica.` : `Meta: ${d.meta} repeticiones válidas en una sesión.`;
-}
-
-/** Abre la prueba de dominio de un ejercicio del árbol. */
-function probarDominio(n) {
-  const meta = S.profile.sex === 'F' && n.prueba.metaF ? n.prueba.metaF : n.prueba.meta;
-  openIntro(n.prueba.test, { id: n.id, nombre: n.nombre, ...n.prueba, meta });
-}
-
-/** Opciones del analizador: en el árbol la flexión es siempre desde los pies (las otras variantes son otros ejercicios del árbol). */
-function opcionesAnalizador(test) {
-  return S.dominio && test === 'pushup' ? { variant: 'toes' } : { sex: S.profile.sex };
-}
-
-function sourceOf(test) {
-  try { return classify(test, 0).source; } catch { return { short: '', apa: '', url: '' }; }
-}
-
-/* ------------------------------------------------------------------ resultado */
+const { COLORS, END_TEXT, ORDER, TESTS } = __mods["pruebas"];
+const { View3D } = __mods["skeleton"];
+const { renderDelta } = __mods["ui/avance"];
+const { S, classify } = __mods["ui/contexto"];
+const { openIntro, textoMeta } = __mods["ui/intro-pantalla"];
+const { show } = __mods["ui/navegacion"];
+const { $, clamp, esc, mmss, num } = __mods["utiles"];
+const { openValid } = __mods["validacion-pantalla"];
 
 /** Resultado de una prueba de dominio: la meta del ejercicio en vez de la tabla de baremos. */
 function renderDominio(r) {
@@ -9192,95 +9534,107 @@ function renderGuardar() {
   $('res-guardar-msg').textContent = '';
 }
 
+/** Graba la revisión abierta (si hay): función, porque Review cambia y un import no lo seguiría en el bundle. */
+const grabarRevision = () => Review?.grabar();
+
+return { renderDominio, grabarRevision, renderResult, setupReview, guardarArchivo, renderGuardar };
+})();
+// ---- app.mjs ----
+__mods["app"] = (() => {
+// FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
+// build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
+const { H36M } = __mods["skeleton"];
+const Hist = __mods["history"];
+const Val = __mods["validation"];
+const { createTiltEstimator } = __mods["orientation"];
+const { Sensors } = __mods["sensors"];
+const { esqueletoParaCompartir, visor3dHtml, nombreArchivo } = __mods["compartir"];
+const { cameraErrorMessage } = __mods["camara-errores"];
+const { URLS, Engine } = __mods["motor"];
+const { ORDER, TODAS, TESTS, sostenida } = __mods["pruebas"];
+const { $, esc, num } = __mods["utiles"];
+const { Voice, Sound, WakeLock } = __mods["sonido"];
+const { esTelefono, waitFor, openCameraStream } = __mods["camara"];
+const { Game, conectarJuego } = __mods["modo-juego"];
+const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
+const { Runner, conectarCorredor } = __mods["ui/corredor"];
+const { conectarCuenta, bindCuenta, pedirSync, cancelarSync } = __mods["ui/cuenta-pantalla"];
+const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
+const { Est, S, Cuenta, classify } = __mods["ui/contexto"];
+const { alMostrar, show } = __mods["ui/navegacion"];
+const { demoHistory, hasDemoData } = __mods["ui/demo"];
+const { dateLabel } = __mods["ui/avance"];
+const { renderOnb } = __mods["ui/bienvenida"];
+const { openIntro, probarDominio, opcionesAnalizador } = __mods["ui/intro-pantalla"];
+const { resultText, renderHub, renderHoy } = __mods["ui/hoy-pantalla"];
+const { grabarRevision, renderResult, guardarArchivo, renderGuardar } = __mods["ui/resultado-pantalla"];
+const { renderProfile, describeForCsv } = __mods["ui/perfil-pantalla"];
+/* ------------------------------------------------------------------ configuración */
+
+
+
+/** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
+function modeloEfectivo() {
+  const m = S.settings.model;
+  return m === 'lite' || m === 'full' ? m : esTelefono() || S.settings.autoLento ? 'lite' : 'full';
+}
+
+/* ------------------------------------------------------------------ utilidades */
+
+/* ------------------------------------------------------------------ voz y sonido */
+
+/* ------------------------------------------------------------------ motor de pose (MediaPipe Tasks Vision) */
+
+/* ------------------------------------------------------------------ estado */
+
+S.valid = loadValid(); // mediciones del modo validación, en su propia llave
+
+/* ------------------------------------------------------------------ clasificación */
+
+
+/* ------------------------------------------------------------------ navegación */
+
+
+
+
+
+/* ------------------------------------------------------------------ bienvenida */
+
+
+/* ------------------------------------------------------------------ hub */
+
+
+
+
+
+
+
+/* ------------------------------------------------------------------ introducción */
+
+
+
+
+
+
+
+
+
+/* ------------------------------------------------------------------ resultado */
+
+
+
+
+
+
+
 /* ------------------------------------------------------------------ avance */
 
-const DATE_FMT = new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'short', year: 'numeric' });
-const dateLabel = (iso) => { const d = new Date(iso); return isNaN(d.getTime()) ? '—' : DATE_FMT.format(d); };
-const valText = (test, v) => (TESTS[test].unit === 's' ? `${num(v, 1)} s` : `${v} rep`);
 
-/** El cambio de una prueba, en corto: "+9 rep", "-2,5 s", "igual". */
-function deltaShort(test, d) {
-  if (!d) return '';
-  if (d.dir === 'same') return 'igual';
-  const T = TESTS[test];
-  const mag = Math.abs(d.diff).toFixed(T.unit === 's' ? 1 : 0).replace('.', ',');
-  return `${d.dir === 'up' ? '+' : '-'}${mag}${T.unit === 's' ? ' s' : ' rep'}`;
-}
 
-function deltaChip(test) {
-  const d = Hist.deltaOf(S.history, test);
-  if (!d) return '';
-  return `<span class="delta-inline ${d.dir}">${esc(deltaShort(test, d))}</span>`;
-}
 
-function deltaAria(test) {
-  const d = Hist.deltaOf(S.history, test);
-  return d ? `. ${Hist.deltaText(d, TESTS[test])}` : '';
-}
 
-/**
- * Bloque "qué cambió" de la pantalla de resultado.
- * Con una sola medición no compara nada: dice que es el punto de partida.
- */
-function renderDelta(box, test, { demo = false } = {}) {
-  const T = TESTS[test];
-  if (demo) {
-    box.innerHTML = `<div class="delta"><p class="small muted" style="margin:0">La demostración no se guarda, así que no entra en tu historial.</p></div>`;
-    return;
-  }
-  const d = Hist.deltaOf(S.history, test);
-  if (!d) {
-    box.innerHTML = `<div class="delta"><div class="lbl">Tu punto de partida</div>
-      <p class="small" style="margin:0">Es tu primera medición de ${esc(T.short.toLowerCase())}. Repite la prueba en ${Hist.CYCLE_DAYS} días y acá vas a ver cuánto cambió.</p></div>`;
-    return;
-  }
-  let catTxt = '';
-  try {
-    const a = classify(test, d.prev.value, d.prev.profile || S.profile);
-    const b = classify(test, d.curr.value, d.curr.profile || S.profile);
-    if (a && b && a.category.key !== b.category.key) catTxt = `<span class="chip cat">${esc(a.category.label)} → ${esc(b.category.label)}</span>`;
-  } catch (e) { console.warn(e); }
-  const sign = d.dir === 'up' ? '+' : d.dir === 'down' ? '-' : '=';
-  const mag = d.dir === 'same' ? '0' : Math.abs(d.diff).toFixed(T.unit === 's' ? 1 : 0).replace('.', ',');
-  box.innerHTML = `<div class="delta ${d.dir}">
-    <div class="lbl">Qué cambió</div>
-    <div class="delta-row">
-      <span class="delta-big">${sign}${mag}</span>
-      <span class="delta-unit">${T.unit === 's' ? 'segundos' : esc(T.unitLong)}</span>
-      ${catTxt}
-    </div>
-    <p class="small" style="margin:0">${esc(dateLabel(d.prev.date))}: ${esc(valText(test, d.prev.value))}. Ahora: ${esc(valText(test, d.curr.value))}. ${esc(Hist.deltaText(d, T))}</p>
-    ${d.isBest && d.count > 1 ? '<p class="small" style="margin:0">Es tu mejor marca hasta ahora.</p>' : ''}
-    ${d.noComparable ? `<div class="note warn small" style="margin:4px 0 0">${d.noComparable === 'protocolo'
-      ? 'Ojo: estas dos mediciones se hicieron con protocolos distintos (desde los pies y con rodillas). No son comparables.'
-      : 'Ojo: estas dos mediciones se contaron con versiones distintas de las reglas de la app. La diferencia puede venir de ahí.'}</div>` : ''}
-    <p class="small muted" style="margin:0">${d.count} ${d.count === 1 ? 'medición' : 'mediciones'} guardadas en este teléfono.</p>
-    ${hasDemoData() ? `<div class="note warn small" style="margin:4px 0 0">${esc(DEMO_WARN)}</div>` : ''}
-  </div>`;
-}
 
-/** El índice FitGram de una vuelta, con las pruebas que tenga. */
-function roundIndex(round) {
-  const parts = {};
-  for (const t of ORDER) {
-    const r = round.results[t];
-    if (!r) { parts[t] = null; continue; }
-    try { parts[t] = classify(t, r.value, r.profile || S.profile); } catch { parts[t] = null; }
-  }
-  try { return fitnessProfile(parts); } catch (e) { console.warn(e); return null; }
-}
 
-/** Gráfico de la serie de una prueba. La lista de abajo es su alternativa en texto. */
-function sparkSVG(test, w = 280, h = 46) {
-  const pts = Hist.sparkPoints(S.history, test, w, h);
-  if (pts.length < 2) return '';
-  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-  const dots = pts.map((p, i) => {
-    const last = i === pts.length - 1;
-    return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${last ? 3.4 : 2.1}"${last ? ' class="last"' : ''}/>`;
-  }).join('');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${path}"/>${dots}</svg>`;
-}
 
 /* --- datos de demostración -------------------------------------------------
    El avance solo se ve con varias mediciones separadas en el tiempo, y nadie
@@ -9292,29 +9646,8 @@ function sparkSVG(test, w = 280, h = 46) {
    `FITGRAM.seedDemoHistory()`. Se borra con «Borrar mis datos de este teléfono».
    --------------------------------------------------------------------------- */
 
-const DEMO_SERIES = { pushup: [18, 24, 29], squat: [26, 33, 41], plank: [38, 52, 61.5] };
 
-function demoHistory(now = Date.now()) {
-  const h = Hist.emptyHistory(ORDER);
-  for (const t of ORDER) {
-    const vals = DEMO_SERIES[t] || [];
-    h[t] = vals.map((v, i) => ({
-      value: v,
-      invalid: t === 'plank' ? 0 : 3 - i,
-      endReason: 'manual',
-      mode: 'demo',
-      demo: true,
-      date: new Date(now - (vals.length - 1 - i) * Hist.CYCLE_DAYS * 86400000).toISOString(),
-      profile: { age: S.profile.age || 20, sex: S.profile.sex || 'M' },
-    }));
-  }
-  return Hist.trim(h, ORDER);
-}
 
-/** True si lo guardado viene del sembrador y no de pruebas reales. */
-function hasDemoData() {
-  return ORDER.some((t) => (S.history?.[t] || []).some((r) => r.demo));
-}
 
 function seedDemoHistory(target = 'profile') {
   if (!S.profile.age) S.profile.age = 20;
@@ -9327,130 +9660,13 @@ function seedDemoHistory(target = 'profile') {
   show(target === 'hub' ? 'hub' : 'profile');
 }
 
-const DEMO_WARN = 'Datos de demostración: tres evaluaciones de ejemplo, no mediciones tuyas. Bórralas con «Borrar mis datos de este teléfono» antes de usar la app en serio.';
 
-/** Tarjeta de avance del perfil: cuándo repetir, índice por evaluación y serie de cada prueba. */
-function renderProgress() {
-  const box = $('prof-progress');
-  const rounds = Hist.roundsOf(S.history, ORDER);
-  if (!rounds.length) { box.hidden = true; return; }
-  box.hidden = false;
-
-  const due = Hist.dueInfo(S.history, ORDER);
-  const dueHtml = !due.date ? '' : `<div class="due${due.due ? ' now' : ''}">
-    <div class="lbl">${due.due ? 'Te toca repetir' : 'Próxima evaluación'}</div>
-    <p class="small" style="margin:0">${due.due
-      ? `Tu última prueba fue el ${esc(dateLabel(due.date))}, hace ${due.sinceDays} días. Repite las tres para ver cuánto cambiaste.`
-      : `Última prueba el ${esc(dateLabel(due.date))}. Te toca repetir las tres el ${esc(dateLabel(new Date(Date.parse(due.date) + due.cycleDays * 86400000).toISOString()))}, en ${due.daysLeft} ${due.daysLeft === 1 ? 'día' : 'días'}.`}</p>
-  </div>`;
-
-  const idx = rounds.map((rd) => ({ rd, prof: roundIndex(rd) })).filter((x) => x.prof && x.prof.position != null);
-  let idxHtml = '';
-  if (idx.length > 1) {
-    idxHtml = `<div>
-      <div class="lbl">Índice FitGram por evaluación</div>
-      <ul class="hist-list">${idx.map((x, i) => {
-        const dp = i ? x.prof.position - idx[i - 1].prof.position : null;
-        const dir = dp == null ? '' : dp > 0 ? 'up' : dp < 0 ? 'down' : 'same';
-        const dtxt = dp == null ? '' : ` <span class="delta-inline ${dir}">${dp > 0 ? '+' : dp < 0 ? '-' : '='}${Math.abs(dp)}</span>`;
-        return `<li class="${i === idx.length - 1 ? 'cur' : ''}"><span>Evaluación ${x.rd.n} <span class="d">· ${esc(dateLabel(x.rd.date))}${x.rd.complete ? '' : ' · incompleta'}</span></span><span>${x.prof.position}/100${dtxt}</span></li>`;
-      }).join('')}</ul>
-      <p class="small muted" style="margin:6px 0 0">La evaluación N junta la N-ésima vez que hiciste cada prueba. Si dejaste una sin hacer, queda marcada como incompleta y el índice usa solo las que hay.</p>
-    </div>`;
-  }
-
-  const tests = ORDER.map((t) => {
-    const serie = S.history[t] || [];
-    if (!serie.length) return '';
-    const T = TESTS[t];
-    const d = Hist.deltaOf(S.history, t);
-    const best = Hist.bestOf(S.history, t);
-    const shown = serie.slice(-6);
-    return `<div class="hist-test">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
-        <div class="lbl" style="color:var(--ink)">${esc(T.name)}</div>
-        ${d ? `<span class="delta-inline ${d.dir}">${esc(deltaShort(t, d))}</span>` : '<span class="small muted">una sola medición</span>'}
-      </div>
-      ${sparkSVG(t)}
-      <ul class="hist-list">${shown.map((r, i) => `<li class="${i === shown.length - 1 ? 'cur' : ''}"><span class="d">${esc(dateLabel(r.date))}</span><span>${esc(valText(t, r.value))}${serie.length > 1 && r === best ? ' · tu mejor' : ''}</span></li>`).join('')}</ul>
-      ${serie.length > shown.length ? `<p class="small muted" style="margin:0">${serie.length} mediciones en total; se muestran las ${shown.length} últimas.</p>` : ''}
-    </div>`;
-  }).join('');
-
-  const warn = hasDemoData() ? `<div class="note warn small" style="margin:0">${esc(DEMO_WARN)}</div>` : '';
-  box.innerHTML = `<div class="lbl">Tu avance</div>${warn}${dueHtml}${idxHtml}${tests}`;
-}
 
 /* ------------------------------------------------------------------ perfil */
 
-function renderProfile() {
-  const parts = {};
-  for (const t of ORDER) {
-    const r = S.results[t];
-    if (r) { try { parts[t] = classify(t, r.value, r.profile || S.profile); } catch { parts[t] = null; } }
-  }
-  const prof = fitnessProfile({ pushup: parts.pushup || null, squat: parts.squat || null, plank: parts.plank || null });
-  const done = Object.values(parts).filter(Boolean).length;
-  $('prof-sub').textContent = `${profileTag()}. ${done ? `${done} de 3 pruebas hechas.` : 'Todavía no haces ninguna prueba.'}`;
-  const ov = $('prof-overall');
-  if (prof?.position == null) {
-    const fuera = S.profile.age != null && !coversAge(S.profile.age);
-    ov.innerHTML = `<div class="lbl">Índice FitGram</div><p style="margin:0">${fuera
-      ? `Los baremos van de ${AGE_RANGE.min} a ${AGE_RANGE.max} años. Con ${S.profile.age} no hay tabla, así que no hay índice; abajo están tus resultados en bruto.`
-      : 'Completa al menos una prueba para ver dónde te ubicas.'}</p>`;
-  } else {
-    const bands = ['Muy bajo', 'Bajo', 'Medio', 'Alto', 'Muy alto'];
-    ov.innerHTML = `<div class="lbl">Índice FitGram${done < 3 ? ` · con ${done} de 3 pruebas` : ''}</div>
-      <div class="overall-top"><span class="overall-val">${prof.position}<span class="result-unit">/100</span></span><span class="overall-lbl">${esc(prof.label)}</span></div>
-      <div class="scale" aria-hidden="true"><div class="track">${bands.map(() => '<i></i>').join('')}</div><div class="pin" style="left:${clamp(prof.position, 0, 100)}%"></div></div>
-      <div class="scale-lbls" aria-hidden="true">${bands.map((b) => `<span>${b}</span>`).join('')}</div>`;
-  }
-  renderTelarana();
-  $('prof-rows').innerHTML = ORDER.map((t) => {
-    const T = TESTS[t], r = S.results[t], c = parts[t];
-    const meter = c ? `<div class="meter">${Array.from({ length: c.category.of }, (_, i) => `<i class="${i <= c.category.index ? 'on' : ''}"></i>`).join('')}</div><div class="lbl" style="font-size:12px;text-align:center;color:var(--ink)">${esc(c.category.label)}</div>` : '<div class="lbl" style="font-size:12px;text-align:center">Pendiente</div>';
-    return `<div class="prof-row"><div style="min-width:0"><div style="font-weight:600">${esc(T.name)}</div><div class="small muted">${esc(T.measures)}${c ? ` · ${esc(c.source.short)}` : ''}</div></div><div class="prof-val">${r ? esc(resultText(t, r.value)) : '—'}</div><div style="display:flex;flex-direction:column;gap:4px">${meter}</div></div>`;
-  }).join('');
-  $('prof-note').textContent = prof?.note || 'Índice exploratorio de FitGram: promedia posiciones de baremos distintos; no es un puntaje validado.';
-  const srcs = ORDER.map((t) => sourceOf(t)).filter((s) => s.apa);
-  $('prof-src').innerHTML = srcs.map((s) => `<div style="margin-bottom:8px">${esc(s.apa)} ${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>` : ''}</div>`).join('');
-  renderProgress();
-  renderHistList();
-  $('btn-prof-eval').textContent = nextPending() ? `Seguir · ${TESTS[nextPending()].short}` : 'Repetir una prueba';
-  $('btn-prof-eval').onclick = () => (nextPending() ? openIntro(nextPending()) : show('hub'));
-}
 
-/** Telaraña del perfil: brazos, piernas, core y técnica, con la evaluación anterior punteada (solo datos reales). */
-function renderTelarana() {
-  const clasificar = (t, r) => classify(t, r.value, r.profile || S.profile);
-  const d = datosTelarana(S.history, clasificar);
-  $('prof-radar').hidden = !d;
-  if (!d) return;
-  $('prof-radar-svg').innerHTML = svgTelarana(d, { titulo: 'Tu perfil por áreas, de 0 a 100' });
-  $('prof-radar-ley').textContent = (d.anterior ? 'Relleno: tu última evaluación. Punteado: la anterior. ' : '')
-    + 'Brazos, piernas y core: tu posición en cada tabla (0 a 100). Técnica: el porcentaje de repeticiones válidas.';
-}
 
-/** Todas las mediciones guardadas, la más nueva primero, con su botón de borrar (HU-38). */
-function renderHistList() {
-  const rows = [];
-  for (const t of TODAS) for (const r of S.history?.[t] || []) rows.push({ t, r });
-  rows.sort((a, b) => String(b.r.date).localeCompare(String(a.r.date)));
-  $('prof-hist-list').innerHTML = rows.length
-    ? rows.map(({ t, r }) => `<div class="prof-row" style="grid-template-columns:1fr auto auto">
-        <div style="min-width:0"><div style="font-weight:600">${esc(TESTS[t].short)}</div><div class="small muted">${esc(dateLabel(r.date))}</div></div>
-        <div class="prof-val">${esc(resultText(t, r.value))}</div>
-        <button class="icon-btn" type="button" data-del-test="${esc(t)}" data-del-date="${esc(r.date)}" aria-label="Borrar ${esc(TESTS[t].short)} del ${esc(dateLabel(r.date))}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
-      </div>`).join('')
-    : '<p class="small muted" style="margin:0">Todavía no hay mediciones guardadas.</p>';
-  $('btn-exp-csv').disabled = $('btn-exp-json').disabled = !rows.length;
-}
 
-function describeForCsv(t, r) {
-  let c = null;
-  try { c = classify(t, r.value, r.profile || S.profile); } catch { c = null; }
-  return { unidad: TESTS[t].unit === 's' ? 's' : 'rep', categoria: c?.category.label || '', tabla: c ? c.source.short : '', banda: c ? (t === 'plank' ? 'universitarios' : c.band || '') : '' };
-}
 
 /* ------------------------------------------------------------------ sin conexión */
 
@@ -9726,7 +9942,7 @@ function bind() {
   $('btn-save-3d').addEventListener('click', async () => {
     const b = $('btn-save-3d');
     b.disabled = true; guardarMsg('Grabando la animación 3D… espera a que termine.');
-    const v = await Review?.grabar();
+    const v = await grabarRevision();
     b.disabled = false;
     if (!v) { guardarMsg('Este navegador no puede grabar la animación.'); return; }
     const ok = await guardarArchivo(nombreArchivo(TESTS[S.last.test].name, 'animacion 3d', v.ext), v.blob);
@@ -9892,6 +10108,11 @@ function avisarErrorSuelto(origen, e) {
 }
 
 function boot() {
+  alMostrar('hoy', renderHoy);
+  alMostrar('hub', renderHub);
+  alMostrar('arbol', () => Arbol.render());
+  alMostrar('profile', renderProfile);
+  alMostrar('valid', renderValid);
   Voice.habilitada = () => !!S.settings.voice;
   conectarJuego({ show, modeloEfectivo });
   conectarArbol({ show, probarDominio, arbol: Est.arbol, abrirJuego: (ej) => { Game.ejercicio = ej; Game.open(); }, alCambiar: () => pedirSync() });
