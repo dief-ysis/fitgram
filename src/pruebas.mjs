@@ -113,16 +113,50 @@ const TESTS = {
       'Revisa que se vean la barra, tus manos y tus pies.',
     ],
   },
+  wallpush: {
+    n: '—', name: 'Flexión en pared', short: 'Flexión en pared', measures: 'Empuje (nivel inicial)',
+    unit: 'rep', unitLong: 'flexiones válidas', fuente: 'reglas de flexiones (CSEP), cuerpo inclinado',
+    measure: 'Cómo lo mide FitGram: con las mismas reglas que las flexiones. La bajada vale cuando el codo llega a unos 90°, y la repetición cuenta si vuelves a extender los brazos con el cuerpo en línea.',
+    protocolo: [
+      'De pie frente a una pared, a un paso largo; manos apoyadas a la altura de los hombros, un poco más abiertas que ellos.',
+      'Cuerpo recto de los tobillos a los hombros: sin doblar la cadera.',
+      'Baja hasta que los codos lleguen a unos 90° y vuelve a estirar los brazos.',
+      'Sin descansar: termina con dos repeticiones seguidas no válidas o una pausa de más de 4 s.',
+    ],
+    setup: [
+      'Deja el teléfono en vertical, apoyado a la altura de la cadera.',
+      'Ponte de lado a la cámara, a unos 2,5 metros.',
+      'Revisa que se vea todo tu cuerpo, de las manos a los pies.',
+    ],
+  },
+  inclinepush: {
+    n: '—', name: 'Flexión inclinada', short: 'Flexión inclinada', measures: 'Empuje (nivel intermedio)',
+    unit: 'rep', unitLong: 'flexiones válidas', landscape: true, fuente: 'reglas de flexiones (CSEP), cuerpo inclinado',
+    measure: 'Cómo lo mide FitGram: con las mismas reglas que las flexiones. La bajada vale cuando el codo llega a unos 90°, y la repetición cuenta si vuelves a extender los brazos con el cuerpo en línea.',
+    protocolo: [
+      'Manos en un banco, una silla firme o una mesa baja (unos 45 cm), bajo los hombros.',
+      'Cuerpo recto de los tobillos a los hombros, desde la punta de los pies.',
+      'Baja hasta que los codos lleguen a unos 90° y vuelve a estirar los brazos.',
+      'Sin descansar: termina con dos repeticiones seguidas no válidas o una pausa de más de 4 s.',
+    ],
+    setup: [
+      'Apoya el teléfono en el suelo, en horizontal, contra una botella o una mochila.',
+      'Ponte de lado a la cámara, a unos 2,5 a 3 metros.',
+      'Revisa que se vea todo tu cuerpo, de las manos a los pies.',
+    ],
+  },
 };
 
 const END_TEXT = {
   manual: 'terminaste la prueba',
   technique: { pushup: 'dos repeticiones seguidas no válidas', squat: 'dos repeticiones seguidas no válidas', plank: 'dos avisos seguidos sin corregir la postura',
     sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió', hang: 'doblaste los codos y no los estiraste',
+    wallpush: 'dos repeticiones seguidas no válidas', inclinepush: 'dos repeticiones seguidas no válidas',
     pullup: 'dos repeticiones seguidas no válidas', dip: 'dos repeticiones seguidas no válidas' },
   pause: 'pausa de más de 4 s; el protocolo no permite descansar',
   position_lost: { pushup: 'se perdió la posición', squat: 'se perdió la posición', plank: 'se perdió la posición',
     sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie', hang: 'soltaste la barra o te subiste',
+    wallpush: 'se perdió la posición', inclinepush: 'se perdió la posición',
     pullup: 'soltaste la barra o apoyaste los pies', dip: 'dejaste las paralelas o apoyaste los pies' },
   not_visible: 'la cámara dejó de verte',
   video_end: 'terminó el video',

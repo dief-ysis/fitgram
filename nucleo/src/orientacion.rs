@@ -801,7 +801,7 @@ impl EstimadorImagen {
             "plank" => Prueba::Plank,
             "pullup" => Prueba::Pullup,
             "dip" => Prueba::Dip,
-            "sideplank" | "bridge" | "hang" => Prueba::SinReferencia,
+            "sideplank" | "bridge" | "hang" | "wallpush" | "inclinepush" => Prueba::SinReferencia,
             _ => return Err(format!("orientation: prueba desconocida \"{nombre}\"")),
         };
         let variante = match campo(op, "variant").as_str() {
