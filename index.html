@@ -1173,132 +1173,6 @@ const Arbol = {
 
 return { Arbol, conectarArbol };
 })();
-// ---- camara.mjs ----
-__mods["camara"] = (() => {
-/* ====================================================================
-   FitGram — cámara: abrirla con la resolución que conviene a cada equipo.
-   (separado de app.mjs el 27-nov-2026)
-   ==================================================================== */
-
-/** Teléfono (pantalla táctil chica) frente a tablet o computador. */
-function esTelefono() {
-  try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; }
-}
-
-/** Espera a que `pred()` sea verdadero, o a que pasen `ms` milisegundos. */
-function waitFor(pred, ms) {
-  return new Promise((res) => {
-    const t0 = performance.now();
-    const f = () => (pred() || performance.now() - t0 > ms ? res() : setTimeout(f, 50));
-    f();
-  });
-}
-
-async function openCameraStream(facing) {
-  const md = navigator.mediaDevices;
-  if (!md?.getUserMedia) throw new Error('getUserMedia no disponible');
-  return md.getUserMedia({
-    audio: false,
-    // En teléfonos, 640x360: MediaPipe igual achica la imagen a 256x256 para detectar, así que más píxeles solo
-    // cuestan copiarlos a la GPU en cada cuadro, y eso pesa en los teléfonos viejos (26-dic; antes 960x540).
-    // Tablets y computadores siguen en 1280x720 (27-nov).
-    video: esTelefono()
-      ? { facingMode: facing, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } }
-      : { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-  });
-}
-
-return { esTelefono, waitFor, openCameraStream };
-})();
-// ---- camara-errores.mjs ----
-__mods["camara-errores"] = (() => {
-/**
- * Qué decirle a la persona cuando la cámara no abre.
- *
- * Son funciones puras y sin DOM a propósito: así se prueban en Node sin
- * levantar un navegador, que es donde esto es difícil de reproducir —hay que
- * denegar un permiso a mano para ver cada mensaje.
- */
-const CAMERA_ERROR_NAMES = ['NotAllowedError', 'NotFoundError', 'NotReadableError', 'AbortError',
-  'OverconstrainedError', 'SecurityError', 'DevicesNotFoundError', 'TrackStartError', 'PermissionDeniedError'];
-
-/** True si el fallo viene de pedir la cámara y no de otra cosa. */
-function esErrorDeCamara(e) {
-  const name = e?.name || '';
-  const msg = String(e?.message || e || '');
-  return CAMERA_ERROR_NAMES.includes(name) || /getUserMedia|mediaDevices|cámara|camera/i.test(msg);
-}
-
-/**
- * Qué decirle a la persona cuando la cámara no abre.
- *
- * El texto anterior daba por hecho que la app corría dentro de un visor
- * embebido y, ante cualquier fallo de permiso, mandaba a «abrir la versión web
- * publicada en un sitio HTTPS». En el sitio real eso es un callejón sin salida:
- * la persona ya está en HTTPS y lo único que pasó es que tocó «Bloquear».
- * Ahora se distingue cada caso y se dice cómo arreglarlo.
- *
- * Pura a propósito: se prueba en Node.
- * @param {{name?:string, message?:string}|null|undefined} e
- * @param {{secure?:boolean}} opts `secure` es window.isSecureContext
- * @returns {{title:string, detail:string}}
- */
-function cameraErrorMessage(e, { secure = true } = {}) {
-  const name = e?.name || '';
-  const msg = String(e?.message || e || 'error desconocido');
-
-  // Sin contexto seguro el navegador nunca va a entregar la cámara: eso manda.
-  if (!secure) {
-    return {
-      title: 'La cámara necesita una conexión segura',
-      detail: 'Los navegadores solo entregan la cámara en sitios seguros. Abre FitGram en su dirección https:// y vuelve a intentarlo. Mientras tanto puedes usar «Grabar video» o «Elegir video» y analizar una grabación.',
-    };
-  }
-
-  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission|not allowed|denied/i.test(msg)) {
-    return {
-      title: 'Falta el permiso de la cámara',
-      detail: 'Tu navegador bloqueó el acceso. Toca el candado o el ícono de cámara en la barra de direcciones, permite la cámara para este sitio y vuelve a iniciar la prueba. Si prefieres no darlo, usa «Grabar video»: se abre la cámara del teléfono y FitGram analiza la grabación.',
-    };
-  }
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-    return {
-      title: 'No encontré ninguna cámara',
-      detail: 'Este aparato no tiene una cámara disponible. Puedes usar «Elegir video» y analizar una grabación hecha con otro teléfono.',
-    };
-  }
-  if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError') {
-    return {
-      title: 'La cámara está ocupada',
-      detail: 'Otra app la tiene tomada: la cámara del sistema, una videollamada u otra pestaña. Ciérrala y vuelve a intentarlo.',
-    };
-  }
-  if (name === 'OverconstrainedError') {
-    return {
-      title: 'No pude abrir esa cámara',
-      detail: 'La cámara pedida no existe o no acepta esa resolución. Prueba con el botón de cambiar de cámara, o analiza una grabación con «Grabar video».',
-    };
-  }
-  if (name === 'SecurityError') {
-    return {
-      title: 'El navegador bloqueó la cámara',
-      detail: 'La configuración de seguridad de este navegador no permite abrirla. Revisa los permisos del sitio, o analiza una grabación con «Grabar video».',
-    };
-  }
-  if (/getUserMedia|mediaDevices/i.test(msg)) {
-    return {
-      title: 'Este navegador no entrega la cámara',
-      detail: `No está disponible la función para pedir la cámara (${msg}). Usa «Grabar video» o «Elegir video» y FitGram analiza la grabación.`,
-    };
-  }
-  return {
-    title: 'No se pudo abrir la cámara',
-    detail: `${msg}. Puedes intentar de nuevo, o usar «Grabar video» y analizar la grabación.`,
-  };
-}
-
-return { CAMERA_ERROR_NAMES, esErrorDeCamara, cameraErrorMessage };
-})();
 // ---- compartir.mjs ----
 __mods["compartir"] = (() => {
 /* ====================================================================
@@ -1506,6 +1380,132 @@ function toCSV(history, order, describe = () => ({})) {
 
 return { removeResult, toCSV, noComparable, MAX_PER_TEST, CYCLE_DAYS, emptyHistory, trim, latestOf, latestMap,
   migrateStore, pushResult, bestOf, deltaOf, roundsOf, dueInfo, deltaText, sparkPoints };
+})();
+// ---- camara.mjs ----
+__mods["camara"] = (() => {
+/* ====================================================================
+   FitGram — cámara: abrirla con la resolución que conviene a cada equipo.
+   (separado de app.mjs el 27-nov-2026)
+   ==================================================================== */
+
+/** Teléfono (pantalla táctil chica) frente a tablet o computador. */
+function esTelefono() {
+  try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; }
+}
+
+/** Espera a que `pred()` sea verdadero, o a que pasen `ms` milisegundos. */
+function waitFor(pred, ms) {
+  return new Promise((res) => {
+    const t0 = performance.now();
+    const f = () => (pred() || performance.now() - t0 > ms ? res() : setTimeout(f, 50));
+    f();
+  });
+}
+
+async function openCameraStream(facing) {
+  const md = navigator.mediaDevices;
+  if (!md?.getUserMedia) throw new Error('getUserMedia no disponible');
+  return md.getUserMedia({
+    audio: false,
+    // En teléfonos, 640x360: MediaPipe igual achica la imagen a 256x256 para detectar, así que más píxeles solo
+    // cuestan copiarlos a la GPU en cada cuadro, y eso pesa en los teléfonos viejos (26-dic; antes 960x540).
+    // Tablets y computadores siguen en 1280x720 (27-nov).
+    video: esTelefono()
+      ? { facingMode: facing, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } }
+      : { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+  });
+}
+
+return { esTelefono, waitFor, openCameraStream };
+})();
+// ---- camara-errores.mjs ----
+__mods["camara-errores"] = (() => {
+/**
+ * Qué decirle a la persona cuando la cámara no abre.
+ *
+ * Son funciones puras y sin DOM a propósito: así se prueban en Node sin
+ * levantar un navegador, que es donde esto es difícil de reproducir —hay que
+ * denegar un permiso a mano para ver cada mensaje.
+ */
+const CAMERA_ERROR_NAMES = ['NotAllowedError', 'NotFoundError', 'NotReadableError', 'AbortError',
+  'OverconstrainedError', 'SecurityError', 'DevicesNotFoundError', 'TrackStartError', 'PermissionDeniedError'];
+
+/** True si el fallo viene de pedir la cámara y no de otra cosa. */
+function esErrorDeCamara(e) {
+  const name = e?.name || '';
+  const msg = String(e?.message || e || '');
+  return CAMERA_ERROR_NAMES.includes(name) || /getUserMedia|mediaDevices|cámara|camera/i.test(msg);
+}
+
+/**
+ * Qué decirle a la persona cuando la cámara no abre.
+ *
+ * El texto anterior daba por hecho que la app corría dentro de un visor
+ * embebido y, ante cualquier fallo de permiso, mandaba a «abrir la versión web
+ * publicada en un sitio HTTPS». En el sitio real eso es un callejón sin salida:
+ * la persona ya está en HTTPS y lo único que pasó es que tocó «Bloquear».
+ * Ahora se distingue cada caso y se dice cómo arreglarlo.
+ *
+ * Pura a propósito: se prueba en Node.
+ * @param {{name?:string, message?:string}|null|undefined} e
+ * @param {{secure?:boolean}} opts `secure` es window.isSecureContext
+ * @returns {{title:string, detail:string}}
+ */
+function cameraErrorMessage(e, { secure = true } = {}) {
+  const name = e?.name || '';
+  const msg = String(e?.message || e || 'error desconocido');
+
+  // Sin contexto seguro el navegador nunca va a entregar la cámara: eso manda.
+  if (!secure) {
+    return {
+      title: 'La cámara necesita una conexión segura',
+      detail: 'Los navegadores solo entregan la cámara en sitios seguros. Abre FitGram en su dirección https:// y vuelve a intentarlo. Mientras tanto puedes usar «Grabar video» o «Elegir video» y analizar una grabación.',
+    };
+  }
+
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission|not allowed|denied/i.test(msg)) {
+    return {
+      title: 'Falta el permiso de la cámara',
+      detail: 'Tu navegador bloqueó el acceso. Toca el candado o el ícono de cámara en la barra de direcciones, permite la cámara para este sitio y vuelve a iniciar la prueba. Si prefieres no darlo, usa «Grabar video»: se abre la cámara del teléfono y FitGram analiza la grabación.',
+    };
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return {
+      title: 'No encontré ninguna cámara',
+      detail: 'Este aparato no tiene una cámara disponible. Puedes usar «Elegir video» y analizar una grabación hecha con otro teléfono.',
+    };
+  }
+  if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError') {
+    return {
+      title: 'La cámara está ocupada',
+      detail: 'Otra app la tiene tomada: la cámara del sistema, una videollamada u otra pestaña. Ciérrala y vuelve a intentarlo.',
+    };
+  }
+  if (name === 'OverconstrainedError') {
+    return {
+      title: 'No pude abrir esa cámara',
+      detail: 'La cámara pedida no existe o no acepta esa resolución. Prueba con el botón de cambiar de cámara, o analiza una grabación con «Grabar video».',
+    };
+  }
+  if (name === 'SecurityError') {
+    return {
+      title: 'El navegador bloqueó la cámara',
+      detail: 'La configuración de seguridad de este navegador no permite abrirla. Revisa los permisos del sitio, o analiza una grabación con «Grabar video».',
+    };
+  }
+  if (/getUserMedia|mediaDevices/i.test(msg)) {
+    return {
+      title: 'Este navegador no entrega la cámara',
+      detail: `No está disponible la función para pedir la cámara (${msg}). Usa «Grabar video» o «Elegir video» y FitGram analiza la grabación.`,
+    };
+  }
+  return {
+    title: 'No se pudo abrir la cámara',
+    detail: `${msg}. Puedes intentar de nuevo, o usar «Grabar video» y analizar la grabación.`,
+  };
+}
+
+return { CAMERA_ERROR_NAMES, esErrorDeCamara, cameraErrorMessage };
 })();
 // ---- game.mjs ----
 __mods["game"] = (() => {
@@ -4364,63 +4364,6 @@ const Sensors = {
 
 return { Sensors };
 })();
-// ---- norms.mjs ----
-__mods["norms"] = (() => {
-// FitGram v0 — baremos y clasificación para edades de 18 a 30 años (ampliado desde 18–21 con fitgram-v1 de José).
-// Push-ups: CSEP/ACSM · Squats: ACE (Mackenzie 2005) · Plank: Strand et al. (2014).
-// Cada tabla vale solo con su propio protocolo (ver NORMS[test].protocol).
-//
-// Las tablas están en nucleo/src/baremos.json y la clasificación en nucleo/src/baremos.rs
-// (núcleo en Rust). ⚖️ Cambiar una tabla o el rango de edad lo decide el equipo de
-// ciencias del deporte, no el código.
-
-const { llamar } = __mods["nucleo"];
-
-function deepFreeze(o) {
-  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
-    Object.freeze(o);
-    for (const v of Object.values(o)) deepFreeze(v);
-  }
-  return o;
-}
-
-const DATOS = llamar('baremos.datos');
-
-/**
- * Datos de baremos congelados, notas de protocolo, advertencias y fuentes.
- * `mins` = puntaje mínimo de cada categoría desde la segunda en adelante (la categoría 0 parte en 0).
- * @type {Readonly<Record<'pushup'|'squat'|'plank'|'pullup'|'dip', object>>}
- */
-const NORMS = deepFreeze(DATOS.NORMS);
-
-/** Edades que cubren los baremos: 18 a 30 (José, fitgram-v1, 26-nov-2026). */
-const AGE_RANGE = Object.freeze(DATOS.AGE_RANGE);
-
-const b = (f) => (...args) => llamar(`baremos.${f}`, ...args.map((a) => a ?? null));
-
-/** True si los baremos cubren esa edad. Única fuente de verdad del rango. */
-const coversAge = b('coversAge');
-/** Banda CSEP/ACSM: 18–19 → '15–19', 20–29 → '20–29', 30 → '30–39'; null fuera de rango. */
-const ageBandPushups = b('ageBandPushups');
-/** Banda ACE de sentadillas: 18–25 → '18–25', 26–30 → '26–35'. */
-const ageBandSquats = b('ageBandSquats');
-/** Flexiones (máximo consecutivo, CSEP; hombres en punta de pies, mujeres de rodillas). @param {{age, sex, reps}} p */
-const classifyPushups = b('classifyPushups');
-/** Sentadillas sin carga (ACE). Todo resultado lleva 'questionable_source'. @param {{age, sex, reps}} p */
-const classifySquats = b('classifySquats');
-/** Percentil de un tiempo de plancha por interpolación entre deciles: {percentile, extrapolated}. */
-const plankPercentile = b('plankPercentile');
-/** Plancha en antebrazos (Strand et al. 2014). @param {{age, sex, seconds}} p */
-const classifyPlank = b('classifyPlank');
-/** Dominadas: China 2014 / USMC / Thomas 2020. @param {{age, sex, reps}} p */
-const classifyPullups = b('classifyPullups');
-/** Fondos en paralelas: Thomas 2020 (hombres); mujeres sin baremo. @param {{age, sex, reps}} p */
-const classifyDips = b('classifyDips');
-/** Índice FitGram exploratorio: promedio de las posiciones disponibles (0–100). */
-const fitnessProfile = (partes = {}) => llamar('baremos.fitnessProfile', partes ?? {});
-
-return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
-})();
 // ---- dominio/nube.mjs ----
 __mods["dominio/nube"] = (() => {
 /* ====================================================================
@@ -4610,6 +4553,63 @@ function crearEstado(almacen, pruebas) {
 
 return { crearEstado, CLAVES, AJUSTES_DE_FABRICA };
 })();
+// ---- norms.mjs ----
+__mods["norms"] = (() => {
+// FitGram v0 — baremos y clasificación para edades de 18 a 30 años (ampliado desde 18–21 con fitgram-v1 de José).
+// Push-ups: CSEP/ACSM · Squats: ACE (Mackenzie 2005) · Plank: Strand et al. (2014).
+// Cada tabla vale solo con su propio protocolo (ver NORMS[test].protocol).
+//
+// Las tablas están en nucleo/src/baremos.json y la clasificación en nucleo/src/baremos.rs
+// (núcleo en Rust). ⚖️ Cambiar una tabla o el rango de edad lo decide el equipo de
+// ciencias del deporte, no el código.
+
+const { llamar } = __mods["nucleo"];
+
+function deepFreeze(o) {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  }
+  return o;
+}
+
+const DATOS = llamar('baremos.datos');
+
+/**
+ * Datos de baremos congelados, notas de protocolo, advertencias y fuentes.
+ * `mins` = puntaje mínimo de cada categoría desde la segunda en adelante (la categoría 0 parte en 0).
+ * @type {Readonly<Record<'pushup'|'squat'|'plank'|'pullup'|'dip', object>>}
+ */
+const NORMS = deepFreeze(DATOS.NORMS);
+
+/** Edades que cubren los baremos: 18 a 30 (José, fitgram-v1, 26-nov-2026). */
+const AGE_RANGE = Object.freeze(DATOS.AGE_RANGE);
+
+const b = (f) => (...args) => llamar(`baremos.${f}`, ...args.map((a) => a ?? null));
+
+/** True si los baremos cubren esa edad. Única fuente de verdad del rango. */
+const coversAge = b('coversAge');
+/** Banda CSEP/ACSM: 18–19 → '15–19', 20–29 → '20–29', 30 → '30–39'; null fuera de rango. */
+const ageBandPushups = b('ageBandPushups');
+/** Banda ACE de sentadillas: 18–25 → '18–25', 26–30 → '26–35'. */
+const ageBandSquats = b('ageBandSquats');
+/** Flexiones (máximo consecutivo, CSEP; hombres en punta de pies, mujeres de rodillas). @param {{age, sex, reps}} p */
+const classifyPushups = b('classifyPushups');
+/** Sentadillas sin carga (ACE). Todo resultado lleva 'questionable_source'. @param {{age, sex, reps}} p */
+const classifySquats = b('classifySquats');
+/** Percentil de un tiempo de plancha por interpolación entre deciles: {percentile, extrapolated}. */
+const plankPercentile = b('plankPercentile');
+/** Plancha en antebrazos (Strand et al. 2014). @param {{age, sex, seconds}} p */
+const classifyPlank = b('classifyPlank');
+/** Dominadas: China 2014 / USMC / Thomas 2020. @param {{age, sex, reps}} p */
+const classifyPullups = b('classifyPullups');
+/** Fondos en paralelas: Thomas 2020 (hombres); mujeres sin baremo. @param {{age, sex, reps}} p */
+const classifyDips = b('classifyDips');
+/** Índice FitGram exploratorio: promedio de las posiciones disponibles (0–100). */
+const fitnessProfile = (partes = {}) => llamar('baremos.fitnessProfile', partes ?? {});
+
+return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
+})();
 // ---- dominio/clasificacion.mjs ----
 __mods["dominio/clasificacion"] = (() => {
 /* ====================================================================
@@ -4745,6 +4745,48 @@ const Cuenta = crearCuenta(almacen, crearCliente);
 const classify = (test, value, profile = S.profile) => clasificar(test, value, profile);
 
 return { almacen, Est, S, Cuenta, classify };
+})();
+// ---- ui/ajustes.mjs ----
+__mods["ui/ajustes"] = (() => {
+/* ====================================================================
+   FitGram — hoja de ajustes y el modelo de pose que se usa de verdad.
+   ==================================================================== */
+
+const { esTelefono } = __mods["camara"];
+const { Engine } = __mods["motor"];
+const { Est, S } = __mods["ui/contexto"];
+const { $ } = __mods["utiles"];
+
+/** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
+function modeloEfectivo() {
+  const m = S.settings.model;
+  return m === 'lite' || m === 'full' ? m : esTelefono() || S.settings.autoLento ? 'lite' : 'full';
+}
+
+function renderSettings() {
+  $('set-voice').checked = !!S.settings.voice;
+  $('set-angles').checked = !!S.settings.angles;
+  $('set-calidad').checked = !!S.settings.calidad;
+  $('set-grabar').checked = !!S.settings.grabarVideo;
+  $('set-juego').checked = S.settings.mostrarJuego !== false;
+  $('set-silueta').checked = S.settings.silueta !== false;
+  $('set-tilt').checked = !!S.settings.tiltCorrection;
+  $('set-stand').checked = !!S.stand;
+  $('set-valid').checked = !!S.settings.valid;
+  $('btn-open-valid').hidden = !S.settings.valid;
+  const box = $('model-pills');
+  box.innerHTML = '';
+  for (const [k, l] of [['auto', esTelefono() || S.settings.autoLento ? 'Automático (rápido)' : 'Automático (preciso)'], ['full', 'Preciso'], ['lite', 'Rápido']]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pill'; b.textContent = l;
+    b.setAttribute('aria-pressed', String(S.settings.model === k));
+    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; Est.guardar(); renderSettings(); });   // elegir de nuevo vuelve a medir
+    box.appendChild(b);
+  }
+  $('engine-info').textContent = Engine.info();
+}
+
+return { modeloEfectivo, renderSettings };
 })();
 // ---- ui/demo.mjs ----
 __mods["ui/demo"] = (() => {
@@ -7526,6 +7568,114 @@ function buildDemo(test, sex) {
 
 return { Runner, conectarCorredor, buildDemo, pickSide, blankJoints, REGLAS };
 })();
+// ---- ui/ensayo.mjs ----
+__mods["ui/ensayo"] = (() => {
+/* ====================================================================
+   FitGram — «Revisar todo» antes de presentar: cámara, modelo, sensores.
+   ==================================================================== */
+
+/* Una lista de chequeo para correr en el equipo del pitch (la Lenovo Tab P12) antes de presentar. Cada punto dice
+   ok / ojo / falla y qué hacer. No guarda nada. */
+
+const { openCameraStream, waitFor } = __mods["camara"];
+const { cameraErrorMessage } = __mods["camara-errores"];
+const { Engine } = __mods["motor"];
+const { createTiltEstimator } = __mods["orientation"];
+const { Sensors } = __mods["sensors"];
+const { Voice } = __mods["sonido"];
+const { modeloEfectivo } = __mods["ui/ajustes"];
+const { S } = __mods["ui/contexto"];
+const { $, esc } = __mods["utiles"];
+
+const Ensayo = {
+  corriendo: false,
+  async run() {
+    if (this.corriendo) return;
+    this.corriendo = true;
+    const ul = $('ensayo-out'), btn = $('btn-ensayo');
+    btn.disabled = true; ul.innerHTML = '';
+    const poner = (nivel, titulo, detalle) => {
+      const li = document.createElement('li');
+      li.className = nivel;
+      li.innerHTML = `<span class="i" aria-hidden="true">${nivel === 'ok' ? '✓' : nivel === 'warn' ? '!' : '✕'}</span><span><b>${esc(titulo)}</b> · ${esc(detalle)}</span>`;
+      li.setAttribute('aria-label', `${nivel === 'ok' ? 'Bien' : nivel === 'warn' ? 'Ojo' : 'Falla'}: ${titulo}. ${detalle}`);
+      ul.appendChild(li);
+    };
+    let stream = null;
+    try {
+      // 1. Sitio seguro (sin HTTPS no hay cámara ni sensores)
+      if (window.isSecureContext === false) poner('bad', 'Conexión', 'El sitio no es seguro (HTTPS): la cámara no va a funcionar. Abre la app desde dief-ysis.github.io/fitgram.');
+      else poner('ok', 'Conexión', 'Sitio seguro.');
+      // 2. Cámara
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true;
+      try {
+        stream = await openCameraStream(S.settings.facing);
+        v.srcObject = stream; await v.play().catch(() => {});
+        await waitFor(() => v.videoWidth > 0, 4000);
+        const s = stream.getVideoTracks()[0]?.getSettings?.() || {};
+        poner(v.videoWidth >= 640 ? 'ok' : 'warn', 'Cámara', `${v.videoWidth}×${v.videoHeight}${s.frameRate ? `, ${Math.round(s.frameRate)} cuadros/s` : ''} (${S.settings.facing === 'user' ? 'frontal' : 'trasera'}).`);
+      } catch (e) {
+        const m = cameraErrorMessage(e, { secure: window.isSecureContext !== false });
+        poner('bad', 'Cámara', `${m.title}. ${m.detail}`);
+      }
+      // 3. Detector y velocidad
+      try {
+        await Engine.load(modeloEfectivo(), () => {});
+        if (v.videoWidth) {
+          const ms = [];
+          for (let i = 0; i < 25; i++) {
+            const t0 = performance.now();
+            Engine.detect(v, performance.now(), v.videoWidth / v.videoHeight);
+            ms.push(performance.now() - t0);
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+          const prom = ms.slice(5).reduce((a, b) => a + b, 0) / (ms.length - 5);
+          const fps = Math.min(30, 1000 / Math.max(prom, 1));
+          poner('ok', 'Detector', Engine.info());
+          poner(fps >= 15 ? 'ok' : 'warn', 'Velocidad', `unos ${Math.round(fps)} cuadros por segundo (${Math.round(prom)} ms por cuadro).${fps < 15 ? (modeloEfectivo() === 'lite' ? ' Está bajo 15: cierra otras apps y vuelve a probar.' : ' Está bajo 15: prueba el modelo «Rápido».') : ''}`);
+        } else poner('warn', 'Detector', `${Engine.info()}. Sin cámara no se pudo medir la velocidad.`);
+      } catch (e) { poner('bad', 'Detector', `No cargó: ${e?.message || e}`); }
+      // 4. Sensores
+      try {
+        await Sensors.requestPermission();
+        const est = createTiltEstimator({ facing: S.settings.facing });
+        Sensors.start(est, { facing: S.settings.facing });
+        await new Promise((r) => setTimeout(r, 1500));
+        const st = est.state(performance.now()); Sensors.stop();
+        const ok = st.sensors.orientation || st.sensors.accelerometer;
+        const t = st.lastStill || st.tilt;
+        poner(ok ? 'ok' : 'warn', 'Sensores', ok ? `responden${t && Number.isFinite(t.roll) ? `; inclinación ahora: ${Math.round(Math.abs(t.roll))}°` : ''}.` : (Sensors.permission === 'denied' ? 'permiso rechazado: la inclinación se estimará con la postura.' : 'no responden: la inclinación se estimará con la postura.'));
+      } catch { poner('warn', 'Sensores', 'no se pudieron leer: la inclinación se estimará con la postura.'); }
+      // 5. Voz
+      const hayVoz = 'speechSynthesis' in window;
+      poner(hayVoz && Voice.voice ? 'ok' : hayVoz ? 'warn' : 'bad', 'Voz',
+        !hayVoz ? 'este navegador no habla: los avisos serán solo en pantalla.'
+          : Voice.voice ? `voz en español (${Voice.voice.lang}).${S.settings.voice ? ' Sube el volumen del equipo.' : ' Está apagada en Ajustes.'}`
+            : 'no hay voz en español instalada; puede hablar con acento o en otro idioma.');
+      // 6. Sin conexión
+      try {
+        const keys = (await caches.keys()).filter((k) => k.endsWith('-heavy'));
+        let n = 0;
+        for (const k of keys) n += (await (await caches.open(k)).keys()).length;
+        poner(n >= 3 ? 'ok' : 'warn', 'Sin conexión', n >= 3 ? 'el detector y los modelos están guardados: funciona en modo avión.' : 'todavía no está preparada: toca «Preparar para usar sin conexión» abajo, con wifi.');
+      } catch { poner('warn', 'Sin conexión', 'no se pudo revisar.'); }
+      // 7. Batería y pantalla
+      try {
+        const b = await navigator.getBattery?.();
+        if (b) poner(b.level >= 0.5 || b.charging ? 'ok' : 'warn', 'Batería', `${Math.round(b.level * 100)} %${b.charging ? ', cargando' : ''}.${b.level < 0.5 && !b.charging ? ' Cárgala antes de presentar.' : ''}`);
+      } catch { /* sin dato de batería */ }
+      poner('wakeLock' in navigator ? 'ok' : 'warn', 'Pantalla', 'wakeLock' in navigator ? 'la app mantiene la pantalla encendida durante la prueba.' : 'este navegador puede apagar la pantalla: súbele el tiempo de apagado.');
+    } finally {
+      try { for (const tr of stream?.getTracks() || []) tr.stop(); } catch { /* ignore */ }
+      $('engine-info').textContent = Engine.info();
+      btn.disabled = false; this.corriendo = false;
+    }
+  },
+};
+
+return { Ensayo };
+})();
 // ---- ui/navegacion.mjs ----
 __mods["ui/navegacion"] = (() => {
 /* ====================================================================
@@ -9539,140 +9689,17 @@ const grabarRevision = () => Review?.grabar();
 
 return { renderDominio, grabarRevision, renderResult, setupReview, guardarArchivo, renderGuardar };
 })();
-// ---- app.mjs ----
-__mods["app"] = (() => {
-// FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
-// build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
-const { H36M } = __mods["skeleton"];
-const Hist = __mods["history"];
-const Val = __mods["validation"];
-const { createTiltEstimator } = __mods["orientation"];
-const { Sensors } = __mods["sensors"];
-const { esqueletoParaCompartir, visor3dHtml, nombreArchivo } = __mods["compartir"];
-const { cameraErrorMessage } = __mods["camara-errores"];
-const { URLS, Engine } = __mods["motor"];
-const { ORDER, TODAS, TESTS, sostenida } = __mods["pruebas"];
-const { $, esc, num } = __mods["utiles"];
-const { Voice, Sound, WakeLock } = __mods["sonido"];
-const { esTelefono, waitFor, openCameraStream } = __mods["camara"];
-const { Game, conectarJuego } = __mods["modo-juego"];
-const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
-const { Runner, conectarCorredor } = __mods["ui/corredor"];
-const { conectarCuenta, bindCuenta, pedirSync, cancelarSync } = __mods["ui/cuenta-pantalla"];
-const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
-const { Est, S, Cuenta, classify } = __mods["ui/contexto"];
-const { alMostrar, show } = __mods["ui/navegacion"];
-const { demoHistory, hasDemoData } = __mods["ui/demo"];
-const { dateLabel } = __mods["ui/avance"];
-const { renderOnb } = __mods["ui/bienvenida"];
-const { openIntro, probarDominio, opcionesAnalizador } = __mods["ui/intro-pantalla"];
-const { resultText, renderHub, renderHoy } = __mods["ui/hoy-pantalla"];
-const { grabarRevision, renderResult, guardarArchivo, renderGuardar } = __mods["ui/resultado-pantalla"];
-const { renderProfile, describeForCsv } = __mods["ui/perfil-pantalla"];
-/* ------------------------------------------------------------------ configuración */
-
-
-
-/** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
-function modeloEfectivo() {
-  const m = S.settings.model;
-  return m === 'lite' || m === 'full' ? m : esTelefono() || S.settings.autoLento ? 'lite' : 'full';
-}
-
-/* ------------------------------------------------------------------ utilidades */
-
-/* ------------------------------------------------------------------ voz y sonido */
-
-/* ------------------------------------------------------------------ motor de pose (MediaPipe Tasks Vision) */
-
-/* ------------------------------------------------------------------ estado */
-
-S.valid = loadValid(); // mediciones del modo validación, en su propia llave
-
-/* ------------------------------------------------------------------ clasificación */
-
-
-/* ------------------------------------------------------------------ navegación */
-
-
-
-
-
-/* ------------------------------------------------------------------ bienvenida */
-
-
-/* ------------------------------------------------------------------ hub */
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ introducción */
-
-
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ resultado */
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ avance */
-
-
-
-
-
-
-
-
-/* --- datos de demostración -------------------------------------------------
-   El avance solo se ve con varias mediciones separadas en el tiempo, y nadie
-   tiene dos meses para esperar antes de una presentación. Esto siembra tres
-   evaluaciones de ejemplo (hace 8 semanas, hace 4, hoy) para poder mirar y
-   mostrar la pantalla. Queda marcado en pantalla: no se presenta como dato real.
-
-   Se activa con `index.html?demo=historial`, o desde la consola con
-   `FITGRAM.seedDemoHistory()`. Se borra con «Borrar mis datos de este teléfono».
-   --------------------------------------------------------------------------- */
-
-
-
-
-function seedDemoHistory(target = 'profile') {
-  if (!S.profile.age) S.profile.age = 20;
-  if (!S.profile.sex) S.profile.sex = 'M';
-  S.history = demoHistory();
-  S.results = Hist.latestMap(S.history, ORDER);
-  S.last = null;
-  Est.guardar();
-  if (ORDER.includes(target)) { S.test = target; show('result'); renderResult(target); return; }
-  show(target === 'hub' ? 'hub' : 'profile');
-}
-
-
-
-/* ------------------------------------------------------------------ perfil */
-
-
-
-
-
-/* ------------------------------------------------------------------ sin conexión */
+// ---- ui/sin-conexion.mjs ----
+__mods["ui/sin-conexion"] = (() => {
+/* ====================================================================
+   FitGram — service worker: uso sin conexión y aviso de versión nueva.
+   ==================================================================== */
 
 /* El service worker (sw.js) guarda la app en el teléfono. Acá va solo la parte
    de la página: registrarlo, mostrar el avance y avisar cuando hay una versión
    nueva, en vez de cambiarla por debajo mientras alguien está en una prueba. */
+
+const { $ } = __mods["utiles"];
 
 let swReg = null;
 
@@ -9681,6 +9708,9 @@ const offlineInfo = (msg) => { $('offline-info').textContent = msg; };
 function swMsg(type) {
   (navigator.serviceWorker?.controller || swReg?.active)?.postMessage({ type });
 }
+
+/** Pide a la versión nueva que espera que tome el control (botón «Actualizar»). */
+function activarVersionNueva() { swReg?.waiting?.postMessage({ type: 'activarAhora' }); }
 
 function registrarSW() {
   if (!('serviceWorker' in navigator)) {
@@ -9725,98 +9755,14 @@ function registrarSW() {
   });
 }
 
-/* ------------------------------------------------------------------ ensayo antes de presentar */
-
-/* Una lista de chequeo para correr en el equipo del pitch (la Lenovo Tab P12) antes de presentar. Cada punto dice
-   ok / ojo / falla y qué hacer. No guarda nada. */
-const Ensayo = {
-  corriendo: false,
-  async run() {
-    if (this.corriendo) return;
-    this.corriendo = true;
-    const ul = $('ensayo-out'), btn = $('btn-ensayo');
-    btn.disabled = true; ul.innerHTML = '';
-    const poner = (nivel, titulo, detalle) => {
-      const li = document.createElement('li');
-      li.className = nivel;
-      li.innerHTML = `<span class="i" aria-hidden="true">${nivel === 'ok' ? '✓' : nivel === 'warn' ? '!' : '✕'}</span><span><b>${esc(titulo)}</b> · ${esc(detalle)}</span>`;
-      li.setAttribute('aria-label', `${nivel === 'ok' ? 'Bien' : nivel === 'warn' ? 'Ojo' : 'Falla'}: ${titulo}. ${detalle}`);
-      ul.appendChild(li);
-    };
-    let stream = null;
-    try {
-      // 1. Sitio seguro (sin HTTPS no hay cámara ni sensores)
-      if (window.isSecureContext === false) poner('bad', 'Conexión', 'El sitio no es seguro (HTTPS): la cámara no va a funcionar. Abre la app desde dief-ysis.github.io/fitgram.');
-      else poner('ok', 'Conexión', 'Sitio seguro.');
-      // 2. Cámara
-      const v = document.createElement('video');
-      v.muted = true; v.playsInline = true;
-      try {
-        stream = await openCameraStream(S.settings.facing);
-        v.srcObject = stream; await v.play().catch(() => {});
-        await waitFor(() => v.videoWidth > 0, 4000);
-        const s = stream.getVideoTracks()[0]?.getSettings?.() || {};
-        poner(v.videoWidth >= 640 ? 'ok' : 'warn', 'Cámara', `${v.videoWidth}×${v.videoHeight}${s.frameRate ? `, ${Math.round(s.frameRate)} cuadros/s` : ''} (${S.settings.facing === 'user' ? 'frontal' : 'trasera'}).`);
-      } catch (e) {
-        const m = cameraErrorMessage(e, { secure: window.isSecureContext !== false });
-        poner('bad', 'Cámara', `${m.title}. ${m.detail}`);
-      }
-      // 3. Detector y velocidad
-      try {
-        await Engine.load(modeloEfectivo(), () => {});
-        if (v.videoWidth) {
-          const ms = [];
-          for (let i = 0; i < 25; i++) {
-            const t0 = performance.now();
-            Engine.detect(v, performance.now(), v.videoWidth / v.videoHeight);
-            ms.push(performance.now() - t0);
-            await new Promise((r) => requestAnimationFrame(r));
-          }
-          const prom = ms.slice(5).reduce((a, b) => a + b, 0) / (ms.length - 5);
-          const fps = Math.min(30, 1000 / Math.max(prom, 1));
-          poner('ok', 'Detector', Engine.info());
-          poner(fps >= 15 ? 'ok' : 'warn', 'Velocidad', `unos ${Math.round(fps)} cuadros por segundo (${Math.round(prom)} ms por cuadro).${fps < 15 ? (modeloEfectivo() === 'lite' ? ' Está bajo 15: cierra otras apps y vuelve a probar.' : ' Está bajo 15: prueba el modelo «Rápido».') : ''}`);
-        } else poner('warn', 'Detector', `${Engine.info()}. Sin cámara no se pudo medir la velocidad.`);
-      } catch (e) { poner('bad', 'Detector', `No cargó: ${e?.message || e}`); }
-      // 4. Sensores
-      try {
-        await Sensors.requestPermission();
-        const est = createTiltEstimator({ facing: S.settings.facing });
-        Sensors.start(est, { facing: S.settings.facing });
-        await new Promise((r) => setTimeout(r, 1500));
-        const st = est.state(performance.now()); Sensors.stop();
-        const ok = st.sensors.orientation || st.sensors.accelerometer;
-        const t = st.lastStill || st.tilt;
-        poner(ok ? 'ok' : 'warn', 'Sensores', ok ? `responden${t && Number.isFinite(t.roll) ? `; inclinación ahora: ${Math.round(Math.abs(t.roll))}°` : ''}.` : (Sensors.permission === 'denied' ? 'permiso rechazado: la inclinación se estimará con la postura.' : 'no responden: la inclinación se estimará con la postura.'));
-      } catch { poner('warn', 'Sensores', 'no se pudieron leer: la inclinación se estimará con la postura.'); }
-      // 5. Voz
-      const hayVoz = 'speechSynthesis' in window;
-      poner(hayVoz && Voice.voice ? 'ok' : hayVoz ? 'warn' : 'bad', 'Voz',
-        !hayVoz ? 'este navegador no habla: los avisos serán solo en pantalla.'
-          : Voice.voice ? `voz en español (${Voice.voice.lang}).${S.settings.voice ? ' Sube el volumen del equipo.' : ' Está apagada en Ajustes.'}`
-            : 'no hay voz en español instalada; puede hablar con acento o en otro idioma.');
-      // 6. Sin conexión
-      try {
-        const keys = (await caches.keys()).filter((k) => k.endsWith('-heavy'));
-        let n = 0;
-        for (const k of keys) n += (await (await caches.open(k)).keys()).length;
-        poner(n >= 3 ? 'ok' : 'warn', 'Sin conexión', n >= 3 ? 'el detector y los modelos están guardados: funciona en modo avión.' : 'todavía no está preparada: toca «Preparar para usar sin conexión» abajo, con wifi.');
-      } catch { poner('warn', 'Sin conexión', 'no se pudo revisar.'); }
-      // 7. Batería y pantalla
-      try {
-        const b = await navigator.getBattery?.();
-        if (b) poner(b.level >= 0.5 || b.charging ? 'ok' : 'warn', 'Batería', `${Math.round(b.level * 100)} %${b.charging ? ', cargando' : ''}.${b.level < 0.5 && !b.charging ? ' Cárgala antes de presentar.' : ''}`);
-      } catch { /* sin dato de batería */ }
-      poner('wakeLock' in navigator ? 'ok' : 'warn', 'Pantalla', 'wakeLock' in navigator ? 'la app mantiene la pantalla encendida durante la prueba.' : 'este navegador puede apagar la pantalla: súbele el tiempo de apagado.');
-    } finally {
-      try { for (const tr of stream?.getTracks() || []) tr.stop(); } catch { /* ignore */ }
-      $('engine-info').textContent = Engine.info();
-      btn.disabled = false; this.corriendo = false;
-    }
-  },
-};
-
-/* ------------------------------------------------------------------ modo stand */
+return { swReg, offlineInfo, swMsg, activarVersionNueva, registrarSW };
+})();
+// ---- ui/stand.mjs ----
+__mods["ui/stand"] = (() => {
+/* ====================================================================
+   FitGram — modo stand (feria): teléfono prestado, sin guardar nada,
+   vuelve a los datos en blanco tras unos minutos sin uso.
+   ==================================================================== */
 
 /* Para una feria: cualquiera toma el teléfono, prueba y se lo pasa al siguiente.
    Tres problemas que resuelve:
@@ -9825,10 +9771,20 @@ const Ensayo = {
      2. Los resultados de una persona quedaban guardados y la siguiente veía un
         "avance" que no era suyo.
      3. El detector pesa varios MB y nadie quiere esperarlo con gente mirando.
-   En modo stand no se escribe nada en el teléfono: saveStore y saveValid salen
+   En modo stand no se escribe nada en el teléfono: Est.guardar y saveValid salen
    antes de tocar localStorage. */
 
+const Hist = __mods["history"];
+const { Engine } = __mods["motor"];
+const { TODAS } = __mods["pruebas"];
+const { modeloEfectivo } = __mods["ui/ajustes"];
+const { renderOnb } = __mods["ui/bienvenida"];
+const { S } = __mods["ui/contexto"];
+const { show } = __mods["ui/navegacion"];
+const { $, num } = __mods["utiles"];
+
 const STAND_IDLE_MS = 4 * 60 * 1000;
+
 let standIdleTimer = null;
 
 const standStatus = (msg) => { $('stand-status').textContent = msg; };
@@ -9872,29 +9828,61 @@ function exitStand() {
   location.replace(location.pathname);
 }
 
-/* ------------------------------------------------------------------ ajustes */
+return { STAND_IDLE_MS, standIdleTimer, standStatus, nextPerson, touchStandIdle, enterStand, exitStand };
+})();
+// ---- app.mjs ----
+__mods["app"] = (() => {
+// FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
+// build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
+const { H36M } = __mods["skeleton"];
+const Hist = __mods["history"];
+const Val = __mods["validation"];
+const { createTiltEstimator } = __mods["orientation"];
+const { Sensors } = __mods["sensors"];
+const { esqueletoParaCompartir, visor3dHtml, nombreArchivo } = __mods["compartir"];
+const { URLS, Engine } = __mods["motor"];
+const { ORDER, TODAS, TESTS, sostenida } = __mods["pruebas"];
+const { $, num } = __mods["utiles"];
+const { Voice, Sound, WakeLock } = __mods["sonido"];
+const { Game, conectarJuego } = __mods["modo-juego"];
+const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
+const { Runner, conectarCorredor } = __mods["ui/corredor"];
+const { conectarCuenta, bindCuenta, pedirSync, cancelarSync } = __mods["ui/cuenta-pantalla"];
+const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
+const { Est, S, Cuenta, classify } = __mods["ui/contexto"];
+const { alMostrar, show } = __mods["ui/navegacion"];
+const { demoHistory, hasDemoData } = __mods["ui/demo"];
+const { dateLabel } = __mods["ui/avance"];
+const { renderOnb } = __mods["ui/bienvenida"];
+const { openIntro, probarDominio, opcionesAnalizador } = __mods["ui/intro-pantalla"];
+const { resultText, renderHub, renderHoy } = __mods["ui/hoy-pantalla"];
+const { grabarRevision, renderResult, guardarArchivo, renderGuardar } = __mods["ui/resultado-pantalla"];
+const { renderProfile, describeForCsv } = __mods["ui/perfil-pantalla"];
+const { modeloEfectivo, renderSettings } = __mods["ui/ajustes"];
+const { offlineInfo, swMsg, activarVersionNueva, registrarSW } = __mods["ui/sin-conexion"];
+const { Ensayo } = __mods["ui/ensayo"];
+const { nextPerson, touchStandIdle, enterStand, exitStand } = __mods["ui/stand"];
+S.valid = loadValid(); // mediciones del modo validación, en su propia llave
 
-function renderSettings() {
-  $('set-voice').checked = !!S.settings.voice;
-  $('set-angles').checked = !!S.settings.angles;
-  $('set-calidad').checked = !!S.settings.calidad;
-  $('set-grabar').checked = !!S.settings.grabarVideo;
-  $('set-juego').checked = S.settings.mostrarJuego !== false;
-  $('set-silueta').checked = S.settings.silueta !== false;
-  $('set-tilt').checked = !!S.settings.tiltCorrection;
-  $('set-stand').checked = !!S.stand;
-  $('set-valid').checked = !!S.settings.valid;
-  $('btn-open-valid').hidden = !S.settings.valid;
-  const box = $('model-pills');
-  box.innerHTML = '';
-  for (const [k, l] of [['auto', esTelefono() || S.settings.autoLento ? 'Automático (rápido)' : 'Automático (preciso)'], ['full', 'Preciso'], ['lite', 'Rápido']]) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'pill'; b.textContent = l;
-    b.setAttribute('aria-pressed', String(S.settings.model === k));
-    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; Est.guardar(); renderSettings(); });   // elegir de nuevo vuelve a medir
-    box.appendChild(b);
-  }
-  $('engine-info').textContent = Engine.info();
+/* --- datos de demostración -------------------------------------------------
+   El avance solo se ve con varias mediciones separadas en el tiempo, y nadie
+   tiene dos meses para esperar antes de una presentación. Esto siembra tres
+   evaluaciones de ejemplo (hace 8 semanas, hace 4, hoy) para poder mirar y
+   mostrar la pantalla. Queda marcado en pantalla: no se presenta como dato real.
+
+   Se activa con `index.html?demo=historial`, o desde la consola con
+   `FITGRAM.seedDemoHistory()`. Se borra con «Borrar mis datos de este teléfono».
+   --------------------------------------------------------------------------- */
+
+function seedDemoHistory(target = 'profile') {
+  if (!S.profile.age) S.profile.age = 20;
+  if (!S.profile.sex) S.profile.sex = 'M';
+  S.history = demoHistory();
+  S.results = Hist.latestMap(S.history, ORDER);
+  S.last = null;
+  Est.guardar();
+  if (ORDER.includes(target)) { S.test = target; show('result'); renderResult(target); return; }
+  show(target === 'hub' ? 'hub' : 'profile');
 }
 
 /* ------------------------------------------------------------------ arranque */
@@ -10018,7 +10006,7 @@ function bind() {
   });
   $('btn-update').addEventListener('click', () => {
     $('update-bar').hidden = true;
-    swReg?.waiting?.postMessage({ type: 'activarAhora' });
+    activarVersionNueva();
   });
   $('onb-age-num').addEventListener('input', (e) => {
     const v = parseInt(e.target.value, 10);
