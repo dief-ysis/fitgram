@@ -351,7 +351,12 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
 
 /* Hoja de ajustes */
 .sheet { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.45); }
-.sheet .panel { width: 100%; max-width: 560px; background: var(--bg); border-top: 1px solid var(--ink); padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 14px; max-height: 88vh; overflow-y: auto; }
+.sheet .panel { width: 100%; max-width: 560px; background: var(--bg); border-top: 1px solid var(--ink); padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 14px; max-height: 88vh; max-height: min(88dvh, calc(100% - 24px)); overflow-y: auto; overscroll-behavior: contain; }
+/* La X de Ajustes no se veía en Android (27-dic): Chrome calcula vh con la barra de direcciones escondida, así que
+   el panel quedaba más alto que la pantalla visible y, pegado abajo, se le cortaba la parte de arriba sin poder
+   llegar a ella. Ahora el alto sale de lo que de verdad se ve (dvh y el 100 % del fondo), y la cabecera queda fija
+   arriba del panel mientras se baja por las opciones. */
+.sheet .panel > .result-head { position: sticky; top: -16px; margin: -16px 0 0; padding: 16px 0 8px; background: var(--bg); z-index: 1; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .toggle-row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
