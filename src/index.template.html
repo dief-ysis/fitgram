@@ -645,7 +645,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
         <input class="inp" id="cuenta-clave" type="password" autocomplete="current-password" maxlength="72">
         <div class="btn-row"><button class="btn sm" id="btn-cuenta-entrar" type="button">Entrar</button><button class="btn ghost sm" id="btn-cuenta-crear" type="button">Crear cuenta</button></div>
       </div>
-      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button></div>
+      <div class="btn-row" id="cuenta-activa" hidden><button class="btn sm" id="btn-cuenta-sync" type="button">Sincronizar ahora</button><button class="btn ghost sm" id="btn-cuenta-salir" type="button">Cerrar sesión</button><button class="btn ghost sm" id="btn-cuenta-borrar" type="button">Borrar mi cuenta</button></div>
       <div class="small" id="cuenta-estado" role="status"></div>
     </div>
     <div class="note small" id="prof-note"></div>
@@ -659,7 +659,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
     </div>
     <button class="link-btn" id="btn-reset" type="button">Borrar mis datos de este teléfono</button>
     <div class="note warn small" id="reset-confirm" hidden>
-      <p style="margin:0 0 10px">¿Borrar edad, sexo y resultados guardados en este teléfono?</p>
+      <p style="margin:0 0 10px">¿Borrar edad, sexo, resultados y árbol guardados en este teléfono? Si tienes cuenta, se cierra la sesión; tu copia en el servidor no se borra (para eso, «Borrar mi cuenta»).</p>
       <div class="btn-row"><button class="btn sm" id="btn-reset-yes" type="button">Sí, borrar</button><button class="btn ghost sm" id="btn-reset-no" type="button">No</button></div>
     </div>
   </section>

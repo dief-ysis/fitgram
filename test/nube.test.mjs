@@ -85,3 +85,18 @@ test('nube: errores de sesión y de red se informan sin lanzar', async () => {
   assert.equal(r2.ok, false);
   assert.match(r2.error, /conectar/);
 });
+
+test('nube: lo borrado en un teléfono no vuelve desde el servidor', () => {
+  const d = '2026-11-01T10:00:00Z';
+  const servidor = { history: { pushup: [res(d, 20)] }, arbol: ['plancha', 'hollow'], arbolEn: 1000 };
+  const telefono = { history: { pushup: [] }, borrados: [`pushup|${d}`], arbol: ['plancha'], arbolEn: 2000 };
+  const c = combinar(telefono, servidor, ORDER);
+  assert.deepEqual(c.history.pushup, []);
+  assert.deepEqual(c.arbol, ['plancha'], 'el desmarcado no vuelve');
+  // Otro teléfono que todavía tiene la medición y el árbol viejo recibe el borrado.
+  const otro = combinar(servidor, c, ORDER);
+  assert.deepEqual(otro.history.pushup, []);
+  assert.deepEqual(otro.arbol, ['plancha']);
+  // Datos de antes del cambio (sin fecha del árbol): se siguen uniendo.
+  assert.deepEqual(combinar({ arbol: ['a'] }, { arbol: ['b'] }, ORDER).arbol.sort(), ['a', 'b']);
+});
