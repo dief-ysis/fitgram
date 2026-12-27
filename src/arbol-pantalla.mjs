@@ -63,7 +63,7 @@ const Arbol = {
         </div>
         ${st === 'bloqueado' ? `<p class="small muted">Necesitas: ${esc(faltan.join(' y '))}</p>` : ''}
         ${n.meta ? `<p class="small">Meta: ${esc(n.meta)}</p>` : ''}
-        ${n.prueba && st !== 'dominado' ? `<p class="small">Se demuestra con la cámara: ${n.prueba.unidad === 's' ? `${n.prueba.meta} segundos seguidos` : `${n.prueba.meta} repeticiones válidas`} en una sesión.</p>` : ''}`;
+        ${n.prueba && st !== 'dominado' ? `<p class="small">Se demuestra con la cámara: ${n.prueba.unidad === 's' ? `${n.prueba.meta} segundos seguidos` : `${n.prueba.meta} repeticiones válidas`}${n.prueba.metaF && n.prueba.metaF !== n.prueba.meta ? ` (mujeres: ${n.prueba.metaF})` : ''} en una sesión.</p>` : ''}`;
       if (st !== 'bloqueado') {
         const row = document.createElement('div');
         row.className = 'arbol-acciones';

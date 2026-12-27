@@ -358,7 +358,8 @@ function textoMeta(d) {
 
 /** Abre la prueba de dominio de un ejercicio del árbol. */
 function probarDominio(n) {
-  openIntro(n.prueba.test, { id: n.id, nombre: n.nombre, ...n.prueba });
+  const meta = S.profile.sex === 'F' && n.prueba.metaF ? n.prueba.metaF : n.prueba.meta;
+  openIntro(n.prueba.test, { id: n.id, nombre: n.nombre, ...n.prueba, meta });
 }
 
 /** Opciones del analizador: en el árbol la flexión es siempre desde los pies (las otras variantes son otros ejercicios del árbol). */
@@ -1479,7 +1480,7 @@ function buildDemo(test, sex) {
       : test === 'pullup' ? { reps: 8, kinds: { 3: 'kip' }, release: true, seed: 3, fps: 30, noise: 0.003 }
       : test === 'dip' ? { reps: 11, kinds: { 4: 'no_lockout', 9: 'shallow', 10: 'shallow' }, seed: 9, fps: 30, noise: 0.003 }
       // Puente: una bajada leve que se corrige (una más honda pasaría el corte de 10° y terminaría la prueba).
-      : test === 'wallpush' || test === 'inclinepush' ? { reps: 14, invalidAt: [12, 13], kind: 'shallow', seed: 7, fps: 30, noise: 0.003 }
+      : test === 'wallpush' || test === 'inclinepush' || test === 'row' ? { reps: 14, invalidAt: [12, 13], kind: 'shallow', seed: 7, fps: 30, noise: 0.003 }
       : test === 'benchdip' ? { reps: 11, invalidAt: [9, 10], kind: 'shallow', seed: 9, fps: 30, noise: 0.003 }
       : test === 'hang' ? { seconds: 40, releaseAt: 38, seed: 3, fps: 30, noise: 0.003 }
       : test === 'glutebridge' ? { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.04, recover: true }], collapseAt: 46, seed: 5, fps: 30, noise: 0.002 }

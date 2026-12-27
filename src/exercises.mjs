@@ -28,6 +28,7 @@ const KEY_JOINTS = {   // partes de un lado ('shoulder' -> 'l_shoulder' | 'r_sho
   hang: ['shoulder', 'elbow', 'wrist', 'hip'],
   wallpush: ['shoulder', 'elbow', 'wrist', 'hip', 'ankle'],
   inclinepush: ['shoulder', 'elbow', 'wrist', 'hip', 'ankle'],
+  row: ['shoulder', 'elbow', 'wrist', 'hip', 'ankle'],
   glutebridge: ['shoulder', 'hip', 'knee', 'ankle'],
   benchdip: ['shoulder', 'elbow', 'wrist', 'hip'],
 };

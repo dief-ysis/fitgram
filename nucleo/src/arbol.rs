@@ -45,6 +45,8 @@ pub struct Nodo {
 pub struct Prueba {
     pub test: &'static str,
     pub meta: f64,
+    /// Meta para mujeres cuando la fuente da otra (FitnessGram, USMC); si no, la misma.
+    pub meta_f: f64,
     pub unidad: &'static str,
 }
 
@@ -62,16 +64,22 @@ const fn juego(x: Nodo, j: &'static str) -> Nodo {
 }
 /// ⚖️ Las metas son PROVISORIAS (26-dic-2026): las define José. Están todas aquí para cambiarlas en un solo lugar.
 const fn prueba(x: Nodo, test: &'static str, meta: f64, unidad: &'static str) -> Nodo {
-    Nodo { prueba: Some(Prueba { test, meta, unidad }), ..x }
+    Nodo { prueba: Some(Prueba { test, meta, meta_f: meta, unidad }), ..x }
+}
+const fn mujeres(x: Nodo, meta_f: f64) -> Nodo {
+    match x.prueba {
+        Some(p) => Nodo { prueba: Some(Prueba { meta_f, ..p }), ..x },
+        None => x,
+    }
 }
 
 pub const NODOS: [Nodo; 45] = [
     // Tracción
     prueba(n("colgarse", "Colgarse en barra", "traccion", 1, &[]), "hang", 30.0, "s"),
-    n("dom-australiana", "Dominada australiana", "traccion", 2, &["colgarse"]),
+    mujeres(prueba(n("dom-australiana", "Dominada australiana", "traccion", 2, &["colgarse"]), "row", 14.0, "reps"), 4.0),
     n("retraccion-escapular", "Retracción escapular", "traccion", 2, &["colgarse"]),
     n("dom-negativa", "Dominada negativa", "traccion", 3, &["dom-australiana", "retraccion-escapular"]),
-    prueba(n("dominada", "Dominada", "traccion", 4, &["dom-negativa"]), "pullup", 5.0, "reps"),
+    mujeres(prueba(n("dominada", "Dominada", "traccion", 4, &["dom-negativa"]), "pullup", 5.0, "reps"), 3.0),
     n("dom-arquero", "Dominada arquero", "traccion", 5, &["dominada"]),
     n("dom-explosiva", "Dominada explosiva", "traccion", 5, &["dominada"]),
     fin(n("dom-una-mano", "Dominada a una mano", "traccion", 6, &["dom-arquero"])),
@@ -186,7 +194,7 @@ pub fn alternar(id: &str, d: &HashSet<String>) -> Result<HashSet<String>, String
 fn nodo_json(x: &Nodo) -> Value {
     json!({ "id": x.id, "nombre": x.nombre, "rama": x.rama, "nivel": x.nivel, "req": x.req,
         "combo": x.combo, "final": x.final_, "juego": x.juego, "meta": x.meta,
-        "prueba": x.prueba.map(|p| json!({ "test": p.test, "meta": p.meta, "unidad": p.unidad })) })
+        "prueba": x.prueba.map(|p| json!({ "test": p.test, "meta": p.meta, "metaF": p.meta_f, "unidad": p.unidad })) })
 }
 
 /// Los datos fijos del árbol, para que la pantalla los dibuje.

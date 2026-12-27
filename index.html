@@ -878,7 +878,7 @@ details.equipo > summary { cursor: pointer; list-style: revert; }
 const __mods = {};
 // ---- núcleo en Rust ----
 try {
-  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=21d1c2bcc78c');
+  const r = await fetch('./wasm/fitgram_nucleo.wasm?v=ec2c8382b445');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   globalThis.__NUCLEO = await WebAssembly.compile(await r.arrayBuffer());
 } catch (e) {
@@ -1139,7 +1139,7 @@ const Arbol = {
         </div>
         ${st === 'bloqueado' ? `<p class="small muted">Necesitas: ${esc(faltan.join(' y '))}</p>` : ''}
         ${n.meta ? `<p class="small">Meta: ${esc(n.meta)}</p>` : ''}
-        ${n.prueba && st !== 'dominado' ? `<p class="small">Se demuestra con la cámara: ${n.prueba.unidad === 's' ? `${n.prueba.meta} segundos seguidos` : `${n.prueba.meta} repeticiones válidas`} en una sesión.</p>` : ''}`;
+        ${n.prueba && st !== 'dominado' ? `<p class="small">Se demuestra con la cámara: ${n.prueba.unidad === 's' ? `${n.prueba.meta} segundos seguidos` : `${n.prueba.meta} repeticiones válidas`}${n.prueba.metaF && n.prueba.metaF !== n.prueba.meta ? ` (mujeres: ${n.prueba.metaF})` : ''} en una sesión.</p>` : ''}`;
       if (st !== 'bloqueado') {
         const row = document.createElement('div');
         row.className = 'arbol-acciones';
@@ -1677,6 +1677,7 @@ const KEY_JOINTS = {   // partes de un lado ('shoulder' -> 'l_shoulder' | 'r_sho
   hang: ['shoulder', 'elbow', 'wrist', 'hip'],
   wallpush: ['shoulder', 'elbow', 'wrist', 'hip', 'ankle'],
   inclinepush: ['shoulder', 'elbow', 'wrist', 'hip', 'ankle'],
+  row: ['shoulder', 'elbow', 'wrist', 'hip', 'ankle'],
   glutebridge: ['shoulder', 'hip', 'knee', 'ankle'],
   benchdip: ['shoulder', 'elbow', 'wrist', 'hip'],
 };
@@ -4726,6 +4727,23 @@ const TESTS = {
       'Revisa que se vea todo tu cuerpo, de las manos a los pies.',
     ],
   },
+  row: {
+    n: '—', name: 'Dominada australiana', short: 'Dominada australiana', measures: 'Tracción (nivel intermedio)',
+    unit: 'rep', unitLong: 'dominadas válidas', landscape: true, equipment: 'Barra baja o mesa firme',
+    fuente: 'FitnessGram «modified pull-up» (The Cooper Institute, 2010)',
+    measure: 'Cómo lo mide FitGram: partes colgado bajo la barra con los brazos estirados. La repetición cuenta cuando tiras hasta que el codo llega a unos 90° y vuelves a estirar los brazos, con el cuerpo recto de los talones a los hombros.',
+    protocolo: [
+      'Acostado bajo una barra baja, con los hombros justo debajo de ella; agarre con las palmas hacia adelante.',
+      'Solo los talones tocan el suelo, y el cuerpo se mantiene recto todo el tiempo.',
+      'Tira hasta llevar el pecho a la barra y vuelve a estirar los brazos. Sin descansar.',
+      'FitnessGram termina en la segunda repetición mal hecha; la app, en dos seguidas o una pausa de más de 4 s.',
+    ],
+    setup: [
+      'Apoya el teléfono en el suelo, en horizontal, contra una botella o una mochila.',
+      'Ponte de lado a la cámara, a unos 2,5 a 3 metros de la barra.',
+      'Revisa que se vean la barra, tus manos y tus pies.',
+    ],
+  },
   glutebridge: {
     n: '—', name: 'Puente de glúteo', short: 'Puente', measures: 'Glúteos e isquiotibiales (nivel inicial)',
     unit: 's', unitLong: 'sostenidos', landscape: true, fuente: 'adaptado de Worst y Henderson (2026)',
@@ -4765,13 +4783,13 @@ const END_TEXT = {
   technique: { pushup: 'dos repeticiones seguidas no válidas', squat: 'dos repeticiones seguidas no válidas', plank: 'dos avisos seguidos sin corregir la postura',
     sideplank: 'la cadera cayó y no se corrigió', bridge: 'la cadera bajó y no se corrigió', hang: 'doblaste los codos y no los estiraste',
     wallpush: 'dos repeticiones seguidas no válidas', inclinepush: 'dos repeticiones seguidas no válidas',
-    benchdip: 'dos repeticiones seguidas no válidas', glutebridge: 'la cadera bajó y no se corrigió',
+    benchdip: 'dos repeticiones seguidas no válidas', glutebridge: 'la cadera bajó y no se corrigió', row: 'dos repeticiones seguidas no válidas',
     pullup: 'dos repeticiones seguidas no válidas', dip: 'dos repeticiones seguidas no válidas' },
   pause: 'pausa de más de 4 s; el protocolo no permite descansar',
   position_lost: { pushup: 'se perdió la posición', squat: 'se perdió la posición', plank: 'se perdió la posición',
     sideplank: 'la cadera cayó', bridge: 'la cadera bajó más de 10° o apoyaste el pie', hang: 'soltaste la barra o te subiste',
     wallpush: 'se perdió la posición', inclinepush: 'se perdió la posición',
-    benchdip: 'se perdió la posición', glutebridge: 'la cadera bajó más de 10°',
+    benchdip: 'se perdió la posición', glutebridge: 'la cadera bajó más de 10°', row: 'se perdió la posición',
     pullup: 'soltaste la barra o apoyaste los pies', dip: 'dejaste las paralelas o apoyaste los pies' },
   not_visible: 'la cámara dejó de verte',
   video_end: 'terminó el video',
@@ -5010,6 +5028,8 @@ const SYNTH_CONFIG = Object.freeze({
   // Flexión en pared / inclinada: las manos apoyadas a esta altura (m), el cuerpo rígido como en flexiones desde los pies.
   wallpush: Object.freeze({ hands: 1.0, cam: [0.5, -0.75, 3.2] }),
   inclinepush: Object.freeze({ hands: 0.45, cam: [0.6, -0.5, 3.2] }),
+  // Dominada australiana: cuerpo recto que pivota en los talones, boca arriba; abajo (brazos estirados) a `phi0` grados del suelo.
+  row: Object.freeze({ phi0: 25, cam: [0.6, -0.55, 3.2] }),
   squat: Object.freeze({ repDur: 2.0, rest: 0.5, top: 172, bottom: 65, shallow: 125, noLockout: 140, wobble: 142,
     leanTop: 3, leanBottom: 35, lead: 1, tail: 1, cam: [0.1, -0.9, 3.0] }),
   plank: Object.freeze({ breath: 0.004, breathPeriod: 4.2, ramp: 0.5, sagDepth: 0.14, sagDur: 3,
@@ -5230,6 +5250,15 @@ function pushupPose(variant, elbow, dev) {
   const phi = bisect((p) => Math.hypot(R.sh(p).x - R.wrist.x, R.sh(p).y - R.wrist.y) - dArm(elbow), 0, R.maxPhi ?? 70);
   const b = body(R.knees, { x: 0, y: R.ty }, phi, dev);
   return { ...b, el: ik2(b.sh, R.wrist, C.arm1, C.arm2, 1), wr: R.wrist, ...headOf(b.sh, phi), hand: { x: 1, y: 0 } };
+}
+
+/** Dominada australiana: la barra queda fija donde llegan las manos con los brazos estirados; tirar acerca el hombro a ella. */
+function rowPose(elbow, dev) {
+  const R = rig('incline'), p0 = C.row.phi0;
+  const wr = mv(R.sh(p0), { x: -Math.sin(p0 * RAD), y: -Math.cos(p0 * RAD) }, dArm(C.pushup.top));
+  const phi = bisect((p) => dArm(elbow) - Math.hypot(R.sh(p).x - wr.x, R.sh(p).y - wr.y), p0, 89);
+  const b = body(false, { x: 0, y: 0 }, phi, dev);
+  return { ...b, el: ik2(b.sh, wr, C.arm1, C.arm2, -1), wr, ...headOf(b.sh, phi), hand: { x: 1, y: 0 } };
 }
 
 function squatPose(knee) {
@@ -5501,11 +5530,12 @@ function poseAt(plan, t) {
   if (plan.test === 'benchdip') return benchDipPose(v);
   if (plan.test === 'wallpush') return pushupPose('wall', v, dev);
   if (plan.test === 'inclinepush') return pushupPose('incline', v, dev);
+  if (plan.test === 'row') return rowPose(v, dev);
   return plan.test === 'pushup' ? pushupPose(plan.variant, v, dev) : squatPose(v);
 }
 
 function resolve(test, opts = {}) {
-  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang', 'wallpush', 'inclinepush', 'glutebridge', 'benchdip'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
+  if (!['pushup', 'squat', 'plank', 'pullup', 'dip', 'sideplank', 'bridge', 'hang', 'wallpush', 'inclinepush', 'glutebridge', 'benchdip', 'row'].includes(test)) throw new Error(`synth: unknown test "${test}"`);
   return { ...opts, fps: opts.fps ?? C.fps, noise: opts.noise ?? C.noise, seed: opts.seed ?? C.seed, aspect: opts.aspect ?? C.aspect,
     facing: opts.facing ?? 'right', variant: opts.variant ?? (opts.sex === 'F' ? 'knees' : 'toes'),
     cameraRoll: opts.cameraRoll ?? 0, cameraPitch: opts.cameraPitch ?? 0 };
@@ -5514,7 +5544,7 @@ function resolve(test, opts = {}) {
 function makePlan(test, o) {
   // Colgarse: una dominada sin repeticiones (colgado quieto `seconds`); releaseAt = suelta la barra.
   const plan = test === 'hang' ? repPlan('pullup', { ...o, reps: 0, lead: o.releaseAt ?? o.seconds ?? 30 }, mulberry32(o.seed | 0))
-    : test === 'wallpush' || test === 'inclinepush' ? repPlan('pushup', o, mulberry32((o.seed ^ 0x9E3779B9) | 0))
+    : ['wallpush', 'inclinepush', 'row'].includes(test) ? repPlan('pushup', o, mulberry32((o.seed ^ 0x9E3779B9) | 0))
     : SOSTENIDAS.includes(test) ? plankPlan(o) : repPlan(test, o, mulberry32((o.seed ^ 0x9E3779B9) | 0));
   plan.test = test; plan.variant = o.variant;
   const B = camBasis(o.cameraRoll, o.cameraPitch);
@@ -7510,7 +7540,8 @@ function textoMeta(d) {
 
 /** Abre la prueba de dominio de un ejercicio del árbol. */
 function probarDominio(n) {
-  openIntro(n.prueba.test, { id: n.id, nombre: n.nombre, ...n.prueba });
+  const meta = S.profile.sex === 'F' && n.prueba.metaF ? n.prueba.metaF : n.prueba.meta;
+  openIntro(n.prueba.test, { id: n.id, nombre: n.nombre, ...n.prueba, meta });
 }
 
 /** Opciones del analizador: en el árbol la flexión es siempre desde los pies (las otras variantes son otros ejercicios del árbol). */
@@ -8631,7 +8662,7 @@ function buildDemo(test, sex) {
       : test === 'pullup' ? { reps: 8, kinds: { 3: 'kip' }, release: true, seed: 3, fps: 30, noise: 0.003 }
       : test === 'dip' ? { reps: 11, kinds: { 4: 'no_lockout', 9: 'shallow', 10: 'shallow' }, seed: 9, fps: 30, noise: 0.003 }
       // Puente: una bajada leve que se corrige (una más honda pasaría el corte de 10° y terminaría la prueba).
-      : test === 'wallpush' || test === 'inclinepush' ? { reps: 14, invalidAt: [12, 13], kind: 'shallow', seed: 7, fps: 30, noise: 0.003 }
+      : test === 'wallpush' || test === 'inclinepush' || test === 'row' ? { reps: 14, invalidAt: [12, 13], kind: 'shallow', seed: 7, fps: 30, noise: 0.003 }
       : test === 'benchdip' ? { reps: 11, invalidAt: [9, 10], kind: 'shallow', seed: 9, fps: 30, noise: 0.003 }
       : test === 'hang' ? { seconds: 40, releaseAt: 38, seed: 3, fps: 30, noise: 0.003 }
       : test === 'glutebridge' ? { seconds: 48, sagAt: [{ t: 20, dur: 2.5, depth: 0.04, recover: true }], collapseAt: 46, seed: 5, fps: 30, noise: 0.002 }
