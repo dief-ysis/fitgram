@@ -1,7 +1,7 @@
 // El aviso de "No te veo completo" dice qué parte falta y qué hacer (pedido de David, 26-nov-2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { queFalta } from '../src/dominio/exercises.mjs';
+import { queFalta } from '../src/dominio/ejercicios.mjs';
 
 const PARTES = ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'];
 function cuerpo(ocultas = [], lado = 'l_') {

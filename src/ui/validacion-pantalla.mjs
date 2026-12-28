@@ -1,11 +1,11 @@
 /* ====================================================================
    FitGram — pantalla de validación del estudio: registro manual frente a la app,
-   guardado aparte, respaldo y exportación (la lógica pura está en validation.mjs).
+   guardado aparte, respaldo y exportación (la lógica pura está en validacion.mjs).
    (separado de app.mjs el 27-nov-2026)
    ==================================================================== */
 
-import * as Val from '../dominio/validation.mjs';
-import * as Hist from '../dominio/history.mjs';
+import * as Val from '../dominio/validacion.mjs';
+import * as Hist from '../dominio/historial.mjs';
 import { ORDER, TODAS, TESTS } from '../dominio/pruebas.mjs';
 import { $, esc, num, clamp } from './utiles.mjs';
 import { separarRespaldo, juntarArbol } from '../dominio/arbol.mjs';

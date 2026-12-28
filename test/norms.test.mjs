@@ -1,7 +1,7 @@
 /** Rango de edad que cubren los baremos. node --test test/norms.test.mjs */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as N from '../src/dominio/norms.mjs';
+import * as N from '../src/dominio/baremos.mjs';
 
 
 test('el rango de edad de los baremos está declarado y es 18 a 30 (ampliado con las tablas de José)', () => {

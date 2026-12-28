@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as S from '../src/dominio/skeleton.mjs';
+import * as S from '../src/dominio/esqueleto.mjs';
 
 const { PoseSmoother, OneEuroFilter, toJoints, blazeposeToH36M,
   normalizeScreenCoordinates, imageCoordinates, BP, SKELETON_CONFIG } = S;

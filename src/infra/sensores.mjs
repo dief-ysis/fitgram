@@ -1,12 +1,12 @@
-// FitGram — src/sensors.mjs (traído de fitgram-v1 de Jose) · the phone's motion sensors (DOM layer, no DOM access at module top level).
+// FitGram — src/infra/sensores.mjs (traído de fitgram-v1 de Jose) · the phone's motion sensors (DOM layer, no DOM access at module top level).
 // Responsabilidad: pide el permiso de movimiento en iOS (dentro del toque de la persona), escucha deviceorientation y
 //   devicemotion, mantiene al estimador de inclinación al tanto del ángulo de pantalla y la cámara en uso, y prueba qué
 //   sensores existen para el diagnóstico de Ajustes.
-// Entradas: eventos del navegador; un estimador de orientation.mjs#createTiltEstimator. Los tiempos de los eventos usan
+// Entradas: eventos del navegador; un estimador de orientacion.mjs#createTiltEstimator. Los tiempos de los eventos usan
 //   performance.now(), el mismo reloj de las llamadas state(now) del corredor de pruebas.
 // Salidas: el objeto único Sensors (requestPermission, start, setFacing, stop, probe).
 
-import { createTiltEstimator, resolveScreenAngle } from '../dominio/orientation.mjs';
+import { createTiltEstimator, resolveScreenAngle } from '../dominio/orientacion.mjs';
 
 const xyz = (v) => (v && v.x != null && v.y != null && v.z != null ? { x: v.x, y: v.y, z: v.z } : null);
 

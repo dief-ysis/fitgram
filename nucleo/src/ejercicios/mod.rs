@@ -1,7 +1,7 @@
 //! Conteo de repeticiones: flexiones (CSEP), sentadillas (ACE), plancha en antebrazos (Strand 2014),
 //! dominadas y fondos (traídas de fitgram-v1 de José, 26-nov-2026).
 //!
-//! Entrada: los Joints de skeleton.mjs#toJoints (j2 en unidades de imagen corregidas por aspecto, y hacia
+//! Entrada: los Joints de esqueleto.mjs#toJoints (j2 en unidades de imagen corregidas por aspecto, y hacia
 //! abajo = gravedad; j3 en metros o ausente; t en ms), en binario. Salida: el AnalyzerState de CONTRACT.md.
 //! Diseño: un núcleo común (lado, visibilidad, suavizado, eventos, estado) + una máquina por prueba.
 //!

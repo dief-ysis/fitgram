@@ -8,9 +8,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { synthSession } from '../src/dominio/synth.mjs';
-import { toJoints, PoseSmoother } from '../src/dominio/skeleton.mjs';
-import { createAnalyzer } from '../src/dominio/exercises.mjs';
+import { synthSession } from '../src/dominio/sintetico.mjs';
+import { toJoints, PoseSmoother } from '../src/dominio/esqueleto.mjs';
+import { createAnalyzer } from '../src/dominio/ejercicios.mjs';
 
 
 function corre(prueba, opts) {
@@ -76,7 +76,7 @@ test('la variante de rodillas cuenta tan bien como la de puntas', () => {
 });
 
 test('vista de frente: de frente supera el umbral; de lado no', async () => {
-  const { vistaDeFrente, EX_CONFIG } = await import('../src/dominio/exercises.mjs');
+  const { vistaDeFrente, EX_CONFIG } = await import('../src/dominio/ejercicios.mjs');
   const P = (x, y) => ({ x, y, v: 1 });
   const frente = { l_shoulder: P(0.62, 0.3), r_shoulder: P(0.38, 0.3), l_hip: P(0.56, 0.6), r_hip: P(0.44, 0.6) };
   const lado = { l_shoulder: P(0.51, 0.3), r_shoulder: P(0.49, 0.3), l_hip: P(0.5, 0.6), r_hip: P(0.5, 0.6) };

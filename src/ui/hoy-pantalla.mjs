@@ -4,9 +4,9 @@
 
 import * as Ar from '../dominio/arbol.mjs';
 import { Arbol } from './arbol-pantalla.mjs';
-import * as Hist from '../dominio/history.mjs';
+import * as Hist from '../dominio/historial.mjs';
 import { diasJugados } from './modo-juego.mjs';
-import { AGE_RANGE, coversAge } from '../dominio/norms.mjs';
+import { AGE_RANGE, coversAge } from '../dominio/baremos.mjs';
 import { BARRA, ORDER, TESTS } from '../dominio/pruebas.mjs';
 import { avisoEvaluacion, estadoDelDia, fechaLocal } from '../dominio/racha.mjs';
 import { deltaAria, deltaChip } from './avance.mjs';

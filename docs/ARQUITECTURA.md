@@ -40,17 +40,17 @@ Módulos ES en `src/`, uno por responsabilidad. `build.mjs` los pega dentro de `
 
 | Módulo | Responsabilidad | DOM | Pruebas |
 |---|---|---|---|
-| `norms.mjs` | Baremos (CSEP/ACSM, ACE, Strand 2014), clasificación, percentil de plancha, perfil general. `AGE_RANGE` (18–30) y `coversAge`. | No | Sí |
-| `skeleton.mjs` | Mapas de articulaciones (BlazePose 33 → Human3.6M 17), `toJoints`, filtro 1€, dibujo 2D, visor 3D, elevador 3D. | Canvas | Sí |
-| `synth.mjs` | Persona sintética determinista (demo y pruebas), con cámara inclinable. | No | Sí |
-| `exercises.mjs` | Analizadores: máquina de estados por prueba, repeticiones válidas, avisos de técnica, criterios de término. Huella de las reglas de conteo. | No | Sí |
-| `orientation.mjs` | Inclinación del teléfono: sensores → gravedad en la imagen, estimación por postura, fusión, corrección de la pose, textos. **Traído de v1.** | No | Sí |
-| `sensors.mjs` | Permiso de movimiento (iOS), eventos `deviceorientation`/`devicemotion`, diagnóstico. **Traído de v1.** | Eventos | e2e |
+| `baremos.mjs` | Baremos (CSEP/ACSM, ACE, Strand 2014), clasificación, percentil de plancha, perfil general. `AGE_RANGE` (18–30) y `coversAge`. | No | Sí |
+| `esqueleto.mjs` | Mapas de articulaciones (BlazePose 33 → Human3.6M 17), `toJoints`, filtro 1€, dibujo 2D, visor 3D, elevador 3D. | Canvas | Sí |
+| `sintetico.mjs` | Persona sintética determinista (demo y pruebas), con cámara inclinable. | No | Sí |
+| `ejercicios.mjs` | Analizadores: máquina de estados por prueba, repeticiones válidas, avisos de técnica, criterios de término. Huella de las reglas de conteo. | No | Sí |
+| `orientacion.mjs` | Inclinación del teléfono: sensores → gravedad en la imagen, estimación por postura, fusión, corrección de la pose, textos. **Traído de v1.** | No | Sí |
+| `sensores.mjs` | Permiso de movimiento (iOS), eventos `deviceorientation`/`devicemotion`, diagnóstico. **Traído de v1.** | Eventos | e2e |
 | `compartir.mjs` | Lo que la persona decide guardar o compartir: arma el archivo del esqueleto (sin imagen, sin fecha exacta) y elige el formato de video que el navegador sabe grabar. La grabación (`Runner.startGrab`/`componer`/`stopGrab` y `Review.grabar`) vive en `app.mjs`. | No | Sí |
 | `calidad.mjs` | Temblor de la detección y tiempo sin ver: ¿se puede confiar en esta serie? | No | Sí |
-| `history.mjs` | Historial por prueba (hasta 50; el 51 descarta el más antiguo), avance contra el anterior y aviso de no comparables (`noComparable`), ciclo de 4 semanas, migración del formato viejo, borrar una medición (`removeResult`) y CSV personal (`toCSV`). | No | Sí |
-| `validation.mjs` | Modo validación: registros app + evaluadores (`newRecord` normaliza todo registro), carga local (`loadRecords`) e importación de respaldos (`mergeRecords`: cuenta los que ya estaban, los que chocan con la misma persona y prueba, y los inválidos), duplicados, resumen de una corrida de la app (`runFromResult`, `runYaUsada`), desglose de motivos (`breakdown`, `classifyRecord`), acuerdo, Bland-Altman, CCI(2,1) con intervalo, CSV, mediciones sin exportar (`unexportedCount`). `SIN_VER_MIN` está copiado de `calidad.mjs` a propósito (los módulos no se importan entre sí). | No | Sí |
-| `game.mjs` | Modo juego (prototipo, idea de Elías): recorrido, puertas y puntaje. | No | Sí |
+| `historial.mjs` | Historial por prueba (hasta 50; el 51 descarta el más antiguo), avance contra el anterior y aviso de no comparables (`noComparable`), ciclo de 4 semanas, migración del formato viejo, borrar una medición (`removeResult`) y CSV personal (`toCSV`). | No | Sí |
+| `validacion.mjs` | Modo validación: registros app + evaluadores (`newRecord` normaliza todo registro), carga local (`loadRecords`) e importación de respaldos (`mergeRecords`: cuenta los que ya estaban, los que chocan con la misma persona y prueba, y los inválidos), duplicados, resumen de una corrida de la app (`runFromResult`, `runYaUsada`), desglose de motivos (`breakdown`, `classifyRecord`), acuerdo, Bland-Altman, CCI(2,1) con intervalo, CSV, mediciones sin exportar (`unexportedCount`). `SIN_VER_MIN` está copiado de `calidad.mjs` a propósito (los módulos no se importan entre sí). | No | Sí |
+| `juego.mjs` | Modo juego (prototipo, idea de Elías): recorrido, puertas y puntaje. | No | Sí |
 | `camara-errores.mjs` | Qué decir cuando la cámara no abre. | No | Sí |
 | `app.mjs` | Todo lo que toca la página: pantallas, cámara, MediaPipe (`Engine`), la prueba en curso (`Runner`), voz y sonido, resultados, perfil, validación, juego, ajustes, service worker. | Sí | e2e |
 
@@ -100,7 +100,7 @@ Pasos (`Runner.process` en `app.mjs`):
 
 ## 3. Formatos de datos
 
-### PoseFrame (`Engine.detect` en `app.mjs`, o `synth.mjs`)
+### PoseFrame (`Engine.detect` en `app.mjs`, o `sintetico.mjs`)
 ```js
 { t,                                    // ms, monótono
   lm: [{x, y, z, visibility}, ...33],   // imagen, x e y en [0,1], y hacia abajo, sin espejo
@@ -109,7 +109,7 @@ Pasos (`Runner.process` en `app.mjs`):
   tilt?, corrected? }                   // solo tras correctFrame
 ```
 
-### Joints (`skeleton.mjs#toJoints`)
+### Joints (`esqueleto.mjs#toJoints`)
 ```js
 { j2: { nombre: {x, y, v} },            // x = lm.x * aspect, y = lm.y
   j3: { nombre: {x, y, z, v} } | null,
@@ -117,7 +117,7 @@ Pasos (`Runner.process` en `app.mjs`):
 ```
 Un punto ausente queda `{x: NaN, y: NaN, v: 0}`.
 
-### Tilt (`orientation.mjs`)
+### Tilt (`orientacion.mjs`)
 ```js
 { roll, pitch,            // grados; pitch null si solo hay imagen
   down: {x, y, z?},       // gravedad en ejes de la imagen
@@ -126,14 +126,14 @@ Un punto ausente queda `{x: NaN, y: NaN, v: 0}`.
 ```
 `describeTilt(tilt)` → `{ level: 'ok'|'warn'|'bad', msg }`.
 
-### AnalyzerState (`exercises.mjs`, lo entregan `update` y `stop`)
+### AnalyzerState (`ejercicios.mjs`, lo entregan `update` y `stop`)
 ```js
 { test, phase,            // 'waiting' | 'active' | 'ended'
   value, invalid, cue, events, metrics, visible,
   log: [{ t, valid, reason }], sinVer, endReason }
 ```
 
-### Result (`Runner.finish` en `app.mjs`; lo guarda `history.mjs`)
+### Result (`Runner.finish` en `app.mjs`; lo guarda `historial.mjs`)
 ```js
 { value, invalid, endReason, mode, date, log,   // log: los primeros 200 eventos
   calidad: { nivel, temblor, ... } | null,
@@ -143,7 +143,7 @@ Un punto ausente queda `{x: NaN, y: NaN, v: 0}`.
   profile: { age, sex } }
 ```
 
-### Classification (`norms.mjs#classifyPushups|Squats|Plank`)
+### Classification (`baremos.mjs#classifyPushups|Squats|Plank`)
 ```js
 { test, value, unit, band,                         // band: banda de edad del baremo (p. ej. '20-29')
   category: { key, label, index, of },             // posición dentro del baremo
@@ -153,7 +153,7 @@ Un punto ausente queda `{x: NaN, y: NaN, v: 0}`.
   source: { short, apa, url } }
 ```
 
-### Registro de validación (`validation.mjs`)
+### Registro de validación (`validacion.mjs`)
 ```js
 { id, participant, test, date, app, raters: [n, n, ...], note,
   run: { invalid, counted, endReason, calidad, temblor, sinVer, reglas,
@@ -177,16 +177,16 @@ Toda escritura pasa por `saveStore`, `saveValid` y `saveValidExport` (`app.mjs`)
 - **Armar:** `npm run build`. Nunca editar `index.html` a mano.
 - **Agregar un módulo nuevo:** crearlo en `src/` siguiendo las reglas del build (§1) e importarlo desde `app.mjs` (directa o indirectamente). Un módulo que nadie importa queda fuera de `index.html`: el build solo avisa, y `test/construccion.test.mjs` falla.
 - **Agregar una prueba** (que entre es decisión del equipo; la v1 de José tiene dominadas y fondos como ejemplo):
-  1. `norms.mjs`: el baremo en `NORMS` y su función de clasificación, que devuelva una `Classification`; prueba de bordes en `test/baremos.test.mjs`.
-  2. `exercises.mjs`: el analizador. `createAnalyzer` acepta una lista fija de pruebas (`pushup`, `squat`, `plank`): hay que agregar la nueva ahí y su máquina de estados, con umbrales en `EX_CONFIG`. Si usa funciones de conteo nuevas, sumarlas a `CODIGO_DE_CONTEO` para que entren en la huella de las reglas.
+  1. `baremos.mjs`: el baremo en `NORMS` y su función de clasificación, que devuelva una `Classification`; prueba de bordes en `test/baremos.test.mjs`.
+  2. `ejercicios.mjs`: el analizador. `createAnalyzer` acepta una lista fija de pruebas (`pushup`, `squat`, `plank`): hay que agregar la nueva ahí y su máquina de estados, con umbrales en `EX_CONFIG`. Si usa funciones de conteo nuevas, sumarlas a `CODIGO_DE_CONTEO` para que entren en la huella de las reglas.
   3. Cambiar `EX_CONFIG` (o `SKELETON_CONFIG`, o el código de conteo) cambia la huella de las reglas: `REGLAS`, que se arma en `app.mjs` con `huellaDe` a partir de esas tres cosas. las mediciones nuevas quedan marcadas como contadas con otras reglas y el modo validación avisa si se mezclan. Es lo esperado.
-  4. `orientation.mjs`: su postura de partida en `POSE_REFS`, para estimar la inclinación.
-  5. `synth.mjs`: la persona sintética, para la demo y las pruebas automáticas.
+  4. `orientacion.mjs`: su postura de partida en `POSE_REFS`, para estimar la inclinación.
+  5. `sintetico.mjs`: la persona sintética, para la demo y las pruebas automáticas.
   6. `app.mjs`: su ficha en `TESTS`, el lugar en `ORDER`, el dibujo de ubicación (`placementSVG`) y una rama en `classify`: hoy cualquier prueba que no sea flexiones o sentadillas se clasifica como plancha, sin avisar. Revisar también los `if (test === 'plank')` de la pantalla de resultado y de la voz.
-  7. `norms.mjs#fitnessProfile`: hoy promedia solo flexiones, sentadillas y plancha; hay que decidir si la nueva prueba entra al índice (decisión del equipo).
+  7. `baremos.mjs#fitnessProfile`: hoy promedia solo flexiones, sentadillas y plancha; hay que decidir si la nueva prueba entra al índice (decisión del equipo).
   8. Pruebas del analizador con la persona sintética (como en `test/robustez.test.mjs`) y un escenario en `tools/e2e.py`.
-- **Cambiar el rango de edad:** `AGE_RANGE` en `src/dominio/norms.mjs`. Más allá de 21 hay que cargar baremos para esas edades. (Decisión del equipo.)
-- **Cambiar datos guardados sin romper los de antes.** Los campos nuevos se agregan como opcionales: el código que lee un `Result` o un registro de validación tiene que aceptar que falten (por ejemplo, resultados sin `captura`, de antes del 22-nov, o sin `calidad`). Si un cambio no se puede hacer así, se escribe una migración en `history.mjs#migrateStore` (personal) o en `validation.mjs#newRecord` / `normalizeRun` (validación: por ahí pasan tanto la carga local, `loadRecords`, como la importación de respaldos, `mergeRecords`), con su prueba. Ojo: al guardar, `history.mjs#trim` borra el `log` de todos los resultados salvo el más reciente de cada prueba (ahorra espacio), así que el código no puede contar con el `log` de resultados viejos. La exportación personal lleva `schema: 1` (hoy nadie la vuelve a cargar); la de validación no lleva `schema` y se recarga con `mergeRecords`. Si alguna cambia de forma incompatible, conviene agregar o subir `schema` y que la carga distinga las versiones.
+- **Cambiar el rango de edad:** `AGE_RANGE` en `src/dominio/baremos.mjs`. Más allá de 21 hay que cargar baremos para esas edades. (Decisión del equipo.)
+- **Cambiar datos guardados sin romper los de antes.** Los campos nuevos se agregan como opcionales: el código que lee un `Result` o un registro de validación tiene que aceptar que falten (por ejemplo, resultados sin `captura`, de antes del 22-nov, o sin `calidad`). Si un cambio no se puede hacer así, se escribe una migración en `historial.mjs#migrateStore` (personal) o en `validacion.mjs#newRecord` / `normalizeRun` (validación: por ahí pasan tanto la carga local, `loadRecords`, como la importación de respaldos, `mergeRecords`), con su prueba. Ojo: al guardar, `historial.mjs#trim` borra el `log` de todos los resultados salvo el más reciente de cada prueba (ahorra espacio), así que el código no puede contar con el `log` de resultados viejos. La exportación personal lleva `schema: 1` (hoy nadie la vuelve a cargar); la de validación no lleva `schema` y se recarga con `mergeRecords`. Si alguna cambia de forma incompatible, conviene agregar o subir `schema` y que la carga distinga las versiones.
 - **Publicar una versión con archivos nuevos.** Si se agrega un archivo que la app necesita (tipografía, ícono, modelo), se suma a `SHELL` (código, fuentes, íconos) o `HEAVY` (`.wasm`, `.task`) en `sw.js`. `VERSION` se sube cuando cambian esas listas o la lógica de `sw.js` (así se borran los cachés viejos). Un cambio solo de código no lo necesita: `index.html` no se precarga y va primero a la red. `test/sw.test.mjs` prueba que los modelos estén en `HEAVY` y que `index.html` no se precargue.
 - **Probar en el teléfono antes de publicar:** servir en la IP de Tailscale (la cámara en vivo necesita HTTPS; por HTTP se prueba con video).
 - **Publicar:** push a `main` de `dief-ysis/fitgram`; GitHub Pages sirve la raíz. El service worker puede mostrar la versión anterior hasta que aparezca «Actualizar».
@@ -195,7 +195,7 @@ Toda escritura pasa por `saveStore`, `saveValid` y `saveValidExport` (`app.mjs`)
 
 ### Deuda técnica
 - **`app.mjs` tiene ~2.800 líneas.** Mezcla pantallas, cámara, `Engine`, `Runner`, validación, juego y ajustes. La arquitectura de la v1 de José lo partía en `store`, `engine`, `ui`, `runner`, `screens` y `app`; es la dirección a seguir, de a un módulo y con `tools/e2e.py` como red.
-- `skeleton.mjs` (~1.300 líneas) mezcla filtros, dibujo 2D, visor 3D y elevadores.
+- `esqueleto.mjs` (~1.300 líneas) mezcla filtros, dibujo 2D, visor 3D y elevadores.
 - Estado global en el objeto `S` de `app.mjs`.
 - La capa DOM solo se prueba con `tools/e2e.py`. En Chrome sin pantalla los sensores llegan muy lento mientras corre MediaPipe: la inclinación por sensores se verifica en el teléfono.
 

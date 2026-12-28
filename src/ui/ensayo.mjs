@@ -8,8 +8,8 @@
 import { openCameraStream, waitFor } from '../infra/camara.mjs';
 import { cameraErrorMessage } from '../dominio/camara-errores.mjs';
 import { Engine } from '../infra/motor.mjs';
-import { createTiltEstimator } from '../dominio/orientation.mjs';
-import { Sensors } from '../infra/sensors.mjs';
+import { createTiltEstimator } from '../dominio/orientacion.mjs';
+import { Sensors } from '../infra/sensores.mjs';
 import { Voice } from '../infra/sonido.mjs';
 import { modeloEfectivo } from './ajustes.mjs';
 import { S } from './contexto.mjs';

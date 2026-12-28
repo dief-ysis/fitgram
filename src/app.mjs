@@ -1,10 +1,10 @@
 // FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
 // build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
-import { H36M } from './dominio/skeleton.mjs';
-import * as Hist from './dominio/history.mjs';
-import * as Val from './dominio/validation.mjs';
-import { createTiltEstimator } from './dominio/orientation.mjs';
-import { Sensors } from './infra/sensors.mjs';
+import { H36M } from './dominio/esqueleto.mjs';
+import * as Hist from './dominio/historial.mjs';
+import * as Val from './dominio/validacion.mjs';
+import { createTiltEstimator } from './dominio/orientacion.mjs';
+import { Sensors } from './infra/sensores.mjs';
 import { esqueletoParaCompartir, visor3dHtml, nombreArchivo } from './infra/compartir.mjs';
 import { URLS, Engine } from './infra/motor.mjs';
 import { ORDER, TODAS, TESTS, sostenida } from './dominio/pruebas.mjs';

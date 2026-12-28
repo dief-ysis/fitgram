@@ -1,17 +1,17 @@
-// Integración de src/dominio/orientation.mjs con los analizadores reales (exercises.mjs), toJoints (skeleton.mjs) y synth.mjs:
+// Integración de src/dominio/orientacion.mjs con los analizadores reales (ejercicios.mjs), toJoints (esqueleto.mjs) y sintetico.mjs:
 // una sesión sintética vista por una cámara girada se cuenta mal, y la misma sesión corregida con la inclinación que
 // estima este módulo da exactamente el resultado de la cámara derecha.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ORIENT_CONFIG } from '../src/dominio/orientation.mjs';
-import { createPoseLevelEstimator } from '../src/dominio/orientation.mjs';
-import { createTiltEstimator } from '../src/dominio/orientation.mjs';
-import { fuseTilt } from '../src/dominio/orientation.mjs';
-import { correctFrame } from '../src/dominio/orientation.mjs';
-import { describeTilt } from '../src/dominio/orientation.mjs';
-import { toJoints } from '../src/dominio/skeleton.mjs';
-import { synthSession } from '../src/dominio/synth.mjs';
-import { createAnalyzer } from '../src/dominio/exercises.mjs';
+import { ORIENT_CONFIG } from '../src/dominio/orientacion.mjs';
+import { createPoseLevelEstimator } from '../src/dominio/orientacion.mjs';
+import { createTiltEstimator } from '../src/dominio/orientacion.mjs';
+import { fuseTilt } from '../src/dominio/orientacion.mjs';
+import { correctFrame } from '../src/dominio/orientacion.mjs';
+import { describeTilt } from '../src/dominio/orientacion.mjs';
+import { toJoints } from '../src/dominio/esqueleto.mjs';
+import { synthSession } from '../src/dominio/sintetico.mjs';
+import { createAnalyzer } from '../src/dominio/ejercicios.mjs';
 
 const RAD = Math.PI / 180;
 

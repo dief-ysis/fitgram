@@ -7,7 +7,7 @@
    la silueta se desvanece; durante la prueba no se muestra.
 
    La posición ideal no es inventada: es el primer cuadro del generador
-   sintético (synth.mjs), que es justo la posición inicial que revisan los
+   sintético (sintetico.mjs), que es justo la posición inicial que revisan los
    analizadores (de pie, brazos estirados arriba de la flexión, plancha en
    antebrazos).
 
@@ -15,7 +15,7 @@
    El dibujo vive en app.mjs. No toca el conteo ni está en la huella de las reglas.
    ==================================================================== */
 
-import { synthSession } from './synth.mjs';
+import { synthSession } from './sintetico.mjs';
 
 /** Puntos de BlazePose que forman la silueta. */
 const P = Object.freeze({

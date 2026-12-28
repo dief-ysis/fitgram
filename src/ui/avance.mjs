@@ -3,8 +3,8 @@
    gráficos pequeños y el resumen de evaluaciones del perfil.
    ==================================================================== */
 
-import * as Hist from '../dominio/history.mjs';
-import { fitnessProfile } from '../dominio/norms.mjs';
+import * as Hist from '../dominio/historial.mjs';
+import { fitnessProfile } from '../dominio/baremos.mjs';
 import { ORDER, TESTS } from '../dominio/pruebas.mjs';
 import { S, classify } from './contexto.mjs';
 import { DEMO_WARN, hasDemoData } from './demo.mjs';

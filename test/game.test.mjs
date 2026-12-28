@@ -1,7 +1,7 @@
 /** Lógica del modo juego (idea de Elias). node --test test/game.test.mjs */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as G from '../src/dominio/game.mjs';
+import * as G from '../src/dominio/juego.mjs';
 
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} != ${b}`);
 

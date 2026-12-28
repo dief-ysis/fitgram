@@ -68,9 +68,9 @@ con `import` y `export`. Lo que se publica sigue siendo **un solo
 ```
 src/                    el código fuente
   index.template.html   el HTML y el CSS, con <!--MODULOS--> donde va el código
-  norms.mjs  skeleton.mjs  synth.mjs  calidad.mjs  exercises.mjs
-  orientation.mjs  sensors.mjs
-  history.mjs  validation.mjs  game.mjs  camara-errores.mjs
+  baremos.mjs  esqueleto.mjs  sintetico.mjs  calidad.mjs  ejercicios.mjs
+  orientacion.mjs  sensores.mjs
+  historial.mjs  validacion.mjs  juego.mjs  camara-errores.mjs
   app.mjs               la entrada: pantallas, cámara, runner
 build.mjs               pega los módulos dentro del HTML
 index.html              GENERADO. No editar a mano.

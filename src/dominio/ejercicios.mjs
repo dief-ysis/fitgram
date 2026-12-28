@@ -1,6 +1,6 @@
 // FitGram, analizadores de ejercicios: flexiones (CSEP), sentadillas (ACE), plancha en antebrazos (Strand 2014),
 // dominadas y fondos. El conteo vive en el núcleo en Rust (nucleo/src/ejercicios/, con la explicación de cada
-// umbral); este archivo es la puerta de JS. Entrada = Joints de skeleton.mjs#toJoints: j2 en unidades de imagen
+// umbral); este archivo es la puerta de JS. Entrada = Joints de esqueleto.mjs#toJoints: j2 en unidades de imagen
 // corregidas por aspecto (y HACIA ABAJO = gravedad), j3 en metros (y hacia abajo) o null, t en ms. Salida =
 // AnalyzerState (ver CONTRACT.md).
 import { llamar, crearObjeto } from './nucleo.mjs';
@@ -40,7 +40,7 @@ const NB = 4 + 2 * PUNTOS.length * 5;
 const numero = (v) => (typeof v === 'number' ? v : NaN);
 
 /**
- * Crea el analizador de una prueba. Los cuadros llegan como `Joints` (skeleton.mjs#toJoints); los tiempos en ms del reloj de los cuadros.
+ * Crea el analizador de una prueba. Los cuadros llegan como `Joints` (esqueleto.mjs#toJoints); los tiempos en ms del reloj de los cuadros.
  *  - `check(joints)` -> `{ ok, msg }`: ¿está bien la posición inicial? (se llama en cada cuadro antes de la prueba)
  *  - `start(t)`: la prueba parte ahora (flexiones/sentadillas: fase 'active' + evento 'start'; plancha: fase 'waiting' hasta
  *    sostener la posición 1 s, luego 'active' con el reloj contado desde el inicio de ese segundo)
@@ -187,7 +187,7 @@ function vistaDeFrente(j2) {
  * Qué falta para que la app te vea, en palabras: "No veo tus tobillos: aléjate un poco o baja el teléfono".
  * Mira las articulaciones clave de la prueba en el lado que mejor se ve. Solo arma el texto del aviso: no decide
  * nada del conteo (no está en la huella de las reglas). Devuelve null si no falta ninguna.
- * @param {object} jn Joints (skeleton.mjs#toJoints)
+ * @param {object} jn Joints (esqueleto.mjs#toJoints)
  * @param {'pushup'|'squat'|'plank'} test
  * @param {'toes'|'knees'} [variant]
  * @returns {string|null}

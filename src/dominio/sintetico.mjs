@@ -4,7 +4,7 @@
 // son [centroX, centroY, distancia]: una cámara estenopeica que mira a (centroX, centroY, 0). opts.cameraRoll / cameraPitch (grados)
 // giran esa cámara en torno a su eje óptico / su eje x mientras sigue mirando al mismo punto, así lm se proyectan con la cámara
 // girada y los puntos de mundo (puntos de escena - centro de caderas) quedan en sus ejes, como los de MediaPipe. La gravedad en ejes
-// de la cámara queda (sin r·cos p, cos r·cos p, -sin p): roll = atan2(down.x, down.y), pitch = asin(-down.z), como en orientation.mjs.
+// de la cámara queda (sin r·cos p, cos r·cos p, -sin p): roll = atan2(down.x, down.y), pitch = asin(-down.z), como en orientacion.mjs.
 // Salida: { frames: PoseFrame[], fps, meta } con el resultado esperado del analizador en meta (ver synthSession).
 
 /** Constantes ajustables del generador: modelo del cuerpo (m), cámara, ruido por defecto y tiempos de cada prueba. */

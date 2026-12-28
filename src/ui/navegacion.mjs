@@ -4,7 +4,7 @@
    ==================================================================== */
 
 import { Game } from './modo-juego.mjs';
-import { AGE_RANGE } from '../dominio/norms.mjs';
+import { AGE_RANGE } from '../dominio/baremos.mjs';
 import { TESTS } from '../dominio/pruebas.mjs';
 import { S } from './contexto.mjs';
 import { Runner } from './corredor.mjs';
