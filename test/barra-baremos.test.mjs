@@ -2,7 +2,7 @@
 // tests (test/norms.test.mjs de la v1); solo cambia cómo se lee la banda (aquí, del resultado) y las advertencias.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NORMS, classifyPullups, classifyDips, AGE_RANGE } from '../src/norms.mjs';
+import { NORMS, classifyPullups, classifyDips, AGE_RANGE } from '../src/dominio/norms.mjs';
 
 const EDADES = Array.from({ length: AGE_RANGE.max - AGE_RANGE.min + 1 }, (_, i) => AGE_RANGE.min + i);
 const banda = (fn, age, sex) => fn({ age, sex, reps: 1 }).band;

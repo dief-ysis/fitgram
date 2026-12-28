@@ -3,7 +3,7 @@
    Puro: recibe el perfil, no lo lee del estado.
    ==================================================================== */
 
-import { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips } from '../norms.mjs';
+import { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips } from './norms.mjs';
 
 /** La categoría de `value` en la prueba `test` para `profile` ({ age, sex }); null si la prueba no tiene baremo. */
 function clasificar(test, value, profile) {

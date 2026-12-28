@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NODOS, RAMAS, estado, alternar, nodosDeRama, resumen, faltantes, separarRespaldo, juntarArbol } from '../src/arbol.mjs';
+import { NODOS, RAMAS, estado, alternar, nodosDeRama, resumen, faltantes, separarRespaldo, juntarArbol } from '../src/dominio/arbol.mjs';
 
 test('árbol: 45 nodos como la imagen de José, requisitos existen y son de nivel menor', () => {
   assert.equal(Object.keys(NODOS).length, 45);
@@ -75,7 +75,7 @@ test('respaldo: juntar el árbol no quita lo que ya estaba', () => {
 });
 
 test('cada ejercicio que se demuestra con la cámara apunta a una prueba que existe, con su unidad', async () => {
-  const { TESTS } = await import('../src/pruebas.mjs');
+  const { TESTS } = await import('../src/dominio/pruebas.mjs');
   const conPrueba = Object.values(NODOS).filter((n) => n.prueba);
   assert.ok(conPrueba.length >= 12);
   for (const n of conPrueba) {

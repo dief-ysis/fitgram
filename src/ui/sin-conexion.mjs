@@ -6,7 +6,7 @@
    de la página: registrarlo, mostrar el avance y avisar cuando hay una versión
    nueva, en vez de cambiarla por debajo mientras alguien está en una prueba. */
 
-import { $ } from '../utiles.mjs';
+import { $ } from './utiles.mjs';
 
 let swReg = null;
 

@@ -9,7 +9,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cameraErrorMessage as msgFor, esErrorDeCamara } from '../src/camara-errores.mjs';
+import { cameraErrorMessage as msgFor, esErrorDeCamara } from '../src/dominio/camara-errores.mjs';
 
 
 const err = (name, message = '') => Object.assign(new Error(message), { name });

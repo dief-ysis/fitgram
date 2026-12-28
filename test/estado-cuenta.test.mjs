@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { almacenEnMemoria } from '../src/infra/almacen.mjs';
 import { crearEstado, CLAVES } from '../src/aplicacion/estado.mjs';
 import { crearCuenta, CLAVE_CUENTA } from '../src/aplicacion/cuenta.mjs';
-import { TODAS, ORDER } from '../src/pruebas.mjs';
+import { TODAS, ORDER } from '../src/dominio/pruebas.mjs';
 
 test('estado: lee lo guardado, guarda, y en modo stand no escribe', () => {
   const al = almacenEnMemoria({ [CLAVES.datos]: JSON.stringify({ profile: { age: 21, sex: 'F' }, settings: { voice: false } }) });

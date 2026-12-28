@@ -3,7 +3,7 @@
    Se guarda aparte de las evaluaciones (aplicacion/estado.mjs → arbol).
    ==================================================================== */
 
-import * as Ar from './arbol.mjs';
+import * as Ar from '../dominio/arbol.mjs';
 import { $, esc } from './utiles.mjs';
 
 let app = { show: () => {}, abrirJuego: () => {}, probarDominio: () => {}, arbol: null };

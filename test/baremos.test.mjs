@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as N from '../src/norms.mjs';
+import * as N from '../src/dominio/norms.mjs';
 
 
 /* Tabla CSEP de flexiones: banda -> sexo -> [categoria, desde, hasta]. */

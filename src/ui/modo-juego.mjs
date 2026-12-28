@@ -3,14 +3,14 @@
    (separado de app.mjs el 27-nov-2026)
    ==================================================================== */
 
-import * as Gm from './game.mjs';
-import { toJoints } from './skeleton.mjs';
-import { cameraErrorMessage } from './camara-errores.mjs';
-import { Engine } from './motor.mjs';
-import { WakeLock } from './sonido.mjs';
+import * as Gm from '../dominio/game.mjs';
+import { toJoints } from '../dominio/skeleton.mjs';
+import { cameraErrorMessage } from '../dominio/camara-errores.mjs';
+import { Engine } from '../infra/motor.mjs';
+import { WakeLock } from '../infra/sonido.mjs';
 import { $, esc, num, clamp } from './utiles.mjs';
-import { waitFor, openCameraStream } from './camara.mjs';
-import { racha, fechaLocal } from './racha.mjs';
+import { waitFor, openCameraStream } from '../infra/camara.mjs';
+import { racha, fechaLocal } from '../dominio/racha.mjs';
 
 /* Días jugados, para la racha (el juego del día a día, idea de José). Solo fechas. */
 const CLAVE_DIAS = 'fitgram-juego-dias-v1';

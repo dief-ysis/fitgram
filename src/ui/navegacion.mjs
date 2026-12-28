@@ -3,12 +3,12 @@
    Cada pantalla registra con alMostrar qué dibujar al abrirse.
    ==================================================================== */
 
-import { Game } from '../modo-juego.mjs';
-import { AGE_RANGE } from '../norms.mjs';
-import { TESTS } from '../pruebas.mjs';
+import { Game } from './modo-juego.mjs';
+import { AGE_RANGE } from '../dominio/norms.mjs';
+import { TESTS } from '../dominio/pruebas.mjs';
 import { S } from './contexto.mjs';
 import { Runner } from './corredor.mjs';
-import { $, sexLabel } from '../utiles.mjs';
+import { $, sexLabel } from './utiles.mjs';
 
 /** Qué dibujar al abrir cada pantalla: lo registra cada una al arrancar (así navegación no depende de ellas). */
 const alAbrir = {};

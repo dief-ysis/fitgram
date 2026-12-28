@@ -1,10 +1,10 @@
-// Respiro entre detecciones en teléfonos lentos (src/motor.mjs#pausaEntreDetecciones) y que el conteo lo aguante.
+// Respiro entre detecciones en teléfonos lentos (src/infra/motor.mjs#pausaEntreDetecciones) y que el conteo lo aguante.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pausaEntreDetecciones } from '../src/motor.mjs';
-import { createAnalyzer } from '../src/exercises.mjs';
-import { synthSession } from '../src/synth.mjs';
-import { toJoints } from '../src/skeleton.mjs';
+import { pausaEntreDetecciones } from '../src/infra/motor.mjs';
+import { createAnalyzer } from '../src/dominio/exercises.mjs';
+import { synthSession } from '../src/dominio/synth.mjs';
+import { toJoints } from '../src/dominio/skeleton.mjs';
 
 const veces = (n, ms) => Array(n).fill(ms);
 

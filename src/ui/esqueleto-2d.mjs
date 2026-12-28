@@ -1,6 +1,6 @@
 // FitGram — el esqueleto dibujado sobre el video en vivo (canvas 2D). El modelo de pose está en skeleton.mjs.
 
-import { SKELETON_CONFIG, H36M, H_SIDE, visOf, blazeposeToH36M, TWO_PI, completarLadoOculto, HI } from '../skeleton.mjs';
+import { SKELETON_CONFIG, H36M, H_SIDE, visOf, blazeposeToH36M, TWO_PI, completarLadoOculto, HI } from '../dominio/skeleton.mjs';
 
 // ───────────────────────────── Dibujo 2D sobre el video ─────────────────────────────
 

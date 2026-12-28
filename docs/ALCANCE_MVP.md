@@ -16,7 +16,7 @@ FitGram es **diagnóstico, no adherencia**: «Te mide el salto, pero no te dice 
 
 | Área | Qué hace |
 |---|---|
-| Usuarios | Personas de **18 a 30 años** que ya entrenan: es el rango vigente de la app, ampliado el 26-nov con las tablas de la v1 de José (antes 18 a 21). El rango vive en un solo lugar del código (`AGE_RANGE`, `src/norms.mjs`). |
+| Usuarios | Personas de **18 a 30 años** que ya entrenan: es el rango vigente de la app, ampliado el 26-nov con las tablas de la v1 de José (antes 18 a 21). El rango vive en un solo lugar del código (`AGE_RANGE`, `src/dominio/norms.mjs`). |
 | Pruebas | Flexiones (CSEP/ACSM; hombres desde los pies, mujeres con rodillas), sentadillas (ACE), plancha en antebrazos (Strand 2014). 🔎 Sin dominadas ni fondos (están en la v1; pregunta F2). |
 | Protocolo | Todas «hasta el fallo» (sin pruebas de 1 minuto). Se cuentan solo las repeticiones válidas. |
 | Cámara y video | Cámara en vivo, video grabado o subido, y demostración con persona sintética. Esqueleto 2D sobre la imagen, vista 3D en vivo y reproducción 3D después de la prueba. Dibujo de dónde poner el teléfono para cada prueba. |

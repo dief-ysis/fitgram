@@ -2,10 +2,10 @@
    FitGram — hoja de ajustes y el modelo de pose que se usa de verdad.
    ==================================================================== */
 
-import { esTelefono } from '../camara.mjs';
-import { Engine } from '../motor.mjs';
+import { esTelefono } from '../infra/camara.mjs';
+import { Engine } from '../infra/motor.mjs';
 import { Est, S } from './contexto.mjs';
-import { $ } from '../utiles.mjs';
+import { $ } from './utiles.mjs';
 
 /** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
 function modeloEfectivo() {

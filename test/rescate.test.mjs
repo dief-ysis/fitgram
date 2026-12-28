@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as V from '../src/validation.mjs';
+import * as V from '../src/dominio/validation.mjs';
 
 
 const FECHA = '2026-11-17T15:42:00.000Z';

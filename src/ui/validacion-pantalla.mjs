@@ -4,11 +4,11 @@
    (separado de app.mjs el 27-nov-2026)
    ==================================================================== */
 
-import * as Val from './validation.mjs';
-import * as Hist from './history.mjs';
-import { ORDER, TODAS, TESTS } from './pruebas.mjs';
+import * as Val from '../dominio/validation.mjs';
+import * as Hist from '../dominio/history.mjs';
+import { ORDER, TODAS, TESTS } from '../dominio/pruebas.mjs';
 import { $, esc, num, clamp } from './utiles.mjs';
-import { separarRespaldo, juntarArbol } from './arbol.mjs';
+import { separarRespaldo, juntarArbol } from '../dominio/arbol.mjs';
 
 /* Lo que esta pantalla necesita de app.mjs (que la importa, no al revés): se conecta al arrancar. */
 let S = null, arbolGuardado = null, saveStore = () => {}, show = () => {}, hasDemoData = () => false, resultText = (t, v) => String(v);

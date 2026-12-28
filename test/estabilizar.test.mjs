@@ -1,7 +1,7 @@
 // Estabilizar el dibujo cuando una parte del cuerpo no se ve (27-nov-2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crearEstabilizador, ESTAB_CONFIG } from '../src/estabilizar.mjs';
+import { crearEstabilizador, ESTAB_CONFIG } from '../src/dominio/estabilizar.mjs';
 
 /** Cuadro de 33 puntos: caderas en (cx, 0.5), muñeca izquierda (15) en (cx + 0.2, 0.3) con la visibilidad dada. */
 function cuadro(t, cx, visMuneca = 0.95, xMuneca = null) {
@@ -57,7 +57,7 @@ test('no cambia la entrada y aguanta cuadros vacíos', () => {
 });
 
 /* ------------------------------------------------- largos de hueso fijos en el 3D (29-nov) */
-import { crearLargosFijos } from '../src/estabilizar.mjs';
+import { crearLargosFijos } from '../src/dominio/estabilizar.mjs';
 
 /** Esqueleto H36M de pie con la canilla izquierda de largo `canilla` y el codo izquierdo doblado. */
 function pose17(canilla = 0.4) {

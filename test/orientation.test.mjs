@@ -1,21 +1,21 @@
-// Pruebas unitarias de src/orientation.mjs: cambios de sistema, estimador con sensores, estimador con la postura
+// Pruebas unitarias de src/dominio/orientation.mjs: cambios de sistema, estimador con sensores, estimador con la postura
 // inicial, fusión, corrección de cuadros y textos. Aquí se arman flujos de sensores sintéticos y poses sintéticas giradas.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ORIENT_CONFIG } from '../src/orientation.mjs';
-import { upFromEuler } from '../src/orientation.mjs';
-import { deviceToImage } from '../src/orientation.mjs';
-import { resolveScreenAngle } from '../src/orientation.mjs';
-import { wrapDeg } from '../src/orientation.mjs';
-import { isCorrectable } from '../src/orientation.mjs';
-import { quarterTurn } from '../src/orientation.mjs';
-import { createTiltEstimator } from '../src/orientation.mjs';
-import { createPoseLevelEstimator } from '../src/orientation.mjs';
-import { fuseTilt } from '../src/orientation.mjs';
-import { correctFrame } from '../src/orientation.mjs';
-import { describeTilt } from '../src/orientation.mjs';
-import { toJoints } from '../src/skeleton.mjs';
-import { synthSession } from '../src/synth.mjs';
+import { ORIENT_CONFIG } from '../src/dominio/orientation.mjs';
+import { upFromEuler } from '../src/dominio/orientation.mjs';
+import { deviceToImage } from '../src/dominio/orientation.mjs';
+import { resolveScreenAngle } from '../src/dominio/orientation.mjs';
+import { wrapDeg } from '../src/dominio/orientation.mjs';
+import { isCorrectable } from '../src/dominio/orientation.mjs';
+import { quarterTurn } from '../src/dominio/orientation.mjs';
+import { createTiltEstimator } from '../src/dominio/orientation.mjs';
+import { createPoseLevelEstimator } from '../src/dominio/orientation.mjs';
+import { fuseTilt } from '../src/dominio/orientation.mjs';
+import { correctFrame } from '../src/dominio/orientation.mjs';
+import { describeTilt } from '../src/dominio/orientation.mjs';
+import { toJoints } from '../src/dominio/skeleton.mjs';
+import { synthSession } from '../src/dominio/synth.mjs';
 
 const RAD = Math.PI / 180;
 const near = (actual, expected, tol, msg) =>
