@@ -23,7 +23,7 @@
  */
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RAIZ = dirname(fileURLToPath(import.meta.url));
@@ -31,8 +31,12 @@ const SRC = join(RAIZ, 'src');
 const ENTRADA = 'app';
 const MARCA = '<!--MODULOS-->';
 
-const RE_IMPORT_LLAVES = /^import \{ (.+) \} from '\.\/([\w-]+)\.mjs';$/;
-const RE_IMPORT_NS = /^import \* as (\w+) from '\.\/([\w-]+)\.mjs';$/;
+// Rutas relativas, también entre carpetas de capas: './x.mjs', '../dominio/x.mjs'.
+const RE_IMPORT_LLAVES = /^import \{ (.+) \} from '(\.\.?\/[\w/.-]+)\.mjs';$/;
+const RE_IMPORT_NS = /^import \* as (\w+) from '(\.\.?\/[\w/.-]+)\.mjs';$/;
+
+/** Nombre del módulo importado, relativo a src/ y sin .mjs: 'aplicacion/estado'. */
+const resolver = (desde, ruta) => posix.normalize(posix.join(posix.dirname(desde), ruta));
 
 /** Lee un módulo y separa sus dependencias del cuerpo ya traducido. */
 function leerModulo(nombre) {
@@ -41,9 +45,9 @@ function leerModulo(nombre) {
   const deps = [];
   const cuerpo = lineas.map((l, i) => {
     const conLlaves = RE_IMPORT_LLAVES.exec(l);
-    if (conLlaves) { deps.push(conLlaves[2]); return `const { ${conLlaves[1]} } = __mods["${conLlaves[2]}"];`; }
+    if (conLlaves) { const d = resolver(nombre, conLlaves[2]); deps.push(d); return `const { ${conLlaves[1]} } = __mods["${d}"];`; }
     const ns = RE_IMPORT_NS.exec(l);
-    if (ns) { deps.push(ns[2]); return `const ${ns[1]} = __mods["${ns[2]}"];`; }
+    if (ns) { const d = resolver(nombre, ns[2]); deps.push(d); return `const ${ns[1]} = __mods["${d}"];`; }
     if (/^import\b/.test(l)) throw new Error(`${nombre}.mjs:${i + 1}: import que no entiendo: ${l}`);
     return l;
   });
@@ -112,7 +116,7 @@ try {
 
 /** Los módulos que hay en src/, estén o no en el grafo. */
 export function modulosEnDisco() {
-  return readdirSync(SRC).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).sort();
+  return readdirSync(SRC, { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => f.split('\\').join('/').slice(0, -4)).sort();
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

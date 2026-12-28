@@ -2,6 +2,28 @@
 
 Estructura del documento tomada de la arquitectura de la v1 de José (`docs/jose-v1/ARQUITECTURA.md`), **reescrita para esta app el 22-nov-2026**. Qué hace el producto: `ALCANCE_MVP.md`; requerimientos: `HISTORIAS_DE_USUARIO.md`; cómo se arma y se prueba: `README.md`.
 
+## 0. Capas (desde el 27-dic-2026)
+
+El código nuevo va en cuatro carpetas de `src/`, de adentro hacia afuera. Cada capa importa solo hacia adentro;
+`test/capas.test.mjs` falla si alguna lo rompe.
+
+| Capa | Qué va | Puede importar | No puede |
+|---|---|---|---|
+| `dominio/` | Reglas puras, casi siempre una puerta al núcleo en Rust (`nucleo.mjs`) | `dominio/` y los sueltos puros | DOM, `localStorage`, red |
+| `aplicacion/` | Casos de uso: estado, cuenta. Reciben el almacén y el servidor por parámetro | `dominio/`, `aplicacion/`, sueltos puros | DOM, `localStorage`, red, `infra/` |
+| `infra/` | Adaptadores: `almacen.mjs` (localStorage), `servidor.mjs` (fetch) | `dominio/`, `infra/` | `aplicacion/`, `ui/` |
+| `ui/` | Pantallas: lo único que toca el DOM | todo | — |
+
+`app.mjs` es la raíz: arma los casos de uso con los adaptadores reales (`crearEstado(crearAlmacen(), …)`) y se los
+pasa a cada pantalla con su `conectar…({ … })`. Así los casos de uso se prueban en Node con `almacenEnMemoria()` y un
+`fetch` falso, sin navegador (`test/estado-cuenta.test.mjs`).
+
+Los módulos que siguen sueltos en `src/` todavía no tienen capa y se van moviendo de a uno. Los que ya son lógica pura
+(`nucleo`, `history`, `arbol`, `pruebas`, `norms`, `validation`, `utiles`) se pueden usar desde `dominio/` y
+`aplicacion/` (lista `PUROS` en la prueba).
+
+`build.mjs` resuelve las rutas entre carpetas: el módulo `aplicacion/estado` queda como `__mods["aplicacion/estado"]`.
+
 ## 1. Mapa de módulos
 
 Módulos ES en `src/`, uno por responsabilidad. `build.mjs` los pega dentro de `src/index.template.html`, en el lugar de la marca `<!--MODULOS-->`, y escribe un solo `index.html` (en orden de dependencias, sin minificar). `npm test` falla si `index.html` no corresponde a `src/` (`test/construccion.test.mjs`).
