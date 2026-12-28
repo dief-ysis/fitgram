@@ -6,12 +6,10 @@ import * as Val from './validation.mjs';
 import { createTiltEstimator } from './orientation.mjs';
 import { Sensors } from './sensors.mjs';
 import { esqueletoParaCompartir, visor3dHtml, nombreArchivo } from './compartir.mjs';
-import { cameraErrorMessage } from './camara-errores.mjs';
 import { URLS, Engine } from './motor.mjs';
 import { ORDER, TODAS, TESTS, sostenida } from './pruebas.mjs';
-import { $, esc, num } from './utiles.mjs';
+import { $, num } from './utiles.mjs';
 import { Voice, Sound, WakeLock } from './sonido.mjs';
-import { esTelefono, waitFor, openCameraStream } from './camara.mjs';
 import { Game, conectarJuego } from './modo-juego.mjs';
 import { Arbol, conectarArbol } from './arbol-pantalla.mjs';
 import { Runner, conectarCorredor } from './ui/corredor.mjs';
@@ -26,72 +24,11 @@ import { openIntro, probarDominio, opcionesAnalizador } from './ui/intro-pantall
 import { resultText, renderHub, renderHoy } from './ui/hoy-pantalla.mjs';
 import { grabarRevision, renderResult, guardarArchivo, renderGuardar } from './ui/resultado-pantalla.mjs';
 import { renderProfile, describeForCsv } from './ui/perfil-pantalla.mjs';
-/* ------------------------------------------------------------------ configuración */
-
-
-
-/** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
-function modeloEfectivo() {
-  const m = S.settings.model;
-  return m === 'lite' || m === 'full' ? m : esTelefono() || S.settings.autoLento ? 'lite' : 'full';
-}
-
-/* ------------------------------------------------------------------ utilidades */
-
-/* ------------------------------------------------------------------ voz y sonido */
-
-/* ------------------------------------------------------------------ motor de pose (MediaPipe Tasks Vision) */
-
-/* ------------------------------------------------------------------ estado */
-
+import { modeloEfectivo, renderSettings } from './ui/ajustes.mjs';
+import { offlineInfo, swMsg, activarVersionNueva, registrarSW } from './ui/sin-conexion.mjs';
+import { Ensayo } from './ui/ensayo.mjs';
+import { nextPerson, touchStandIdle, enterStand, exitStand } from './ui/stand.mjs';
 S.valid = loadValid(); // mediciones del modo validación, en su propia llave
-
-/* ------------------------------------------------------------------ clasificación */
-
-
-/* ------------------------------------------------------------------ navegación */
-
-
-
-
-
-/* ------------------------------------------------------------------ bienvenida */
-
-
-/* ------------------------------------------------------------------ hub */
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ introducción */
-
-
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ resultado */
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ avance */
-
-
-
-
-
-
-
 
 /* --- datos de demostración -------------------------------------------------
    El avance solo se ve con varias mediciones separadas en el tiempo, y nadie
@@ -103,9 +40,6 @@ S.valid = loadValid(); // mediciones del modo validación, en su propia llave
    `FITGRAM.seedDemoHistory()`. Se borra con «Borrar mis datos de este teléfono».
    --------------------------------------------------------------------------- */
 
-
-
-
 function seedDemoHistory(target = 'profile') {
   if (!S.profile.age) S.profile.age = 20;
   if (!S.profile.sex) S.profile.sex = 'M';
@@ -115,243 +49,6 @@ function seedDemoHistory(target = 'profile') {
   Est.guardar();
   if (ORDER.includes(target)) { S.test = target; show('result'); renderResult(target); return; }
   show(target === 'hub' ? 'hub' : 'profile');
-}
-
-
-
-/* ------------------------------------------------------------------ perfil */
-
-
-
-
-
-/* ------------------------------------------------------------------ sin conexión */
-
-/* El service worker (sw.js) guarda la app en el teléfono. Acá va solo la parte
-   de la página: registrarlo, mostrar el avance y avisar cuando hay una versión
-   nueva, en vez de cambiarla por debajo mientras alguien está en una prueba. */
-
-let swReg = null;
-
-const offlineInfo = (msg) => { $('offline-info').textContent = msg; };
-
-function swMsg(type) {
-  (navigator.serviceWorker?.controller || swReg?.active)?.postMessage({ type });
-}
-
-function registrarSW() {
-  if (!('serviceWorker' in navigator)) {
-    offlineInfo('Este navegador no permite guardar la app para usarla sin conexión.');
-    $('btn-offline').disabled = true;
-    return;
-  }
-
-  navigator.serviceWorker.addEventListener('message', (e) => {
-    const d = e.data;
-    if (d?.type !== 'offline') return;
-    if (d.estado === 'avance') offlineInfo(`Descargando… ${d.hechos} de ${d.total}`);
-    else if (d.estado === 'listo') offlineInfo('Listo: la app abre y mide sin conexión, incluso en modo avión.');
-    else if (d.estado === 'parcial') offlineInfo(d.hechos ? `Guardados ${d.hechos} de ${d.total} archivos pesados.` : 'Todavía no está guardada para usarla sin conexión.');
-    else if (d.estado === 'error') offlineInfo(`No se pudo preparar: ${d.detalle}`);
-    if (d.estado !== 'avance') $('btn-offline').disabled = false;
-  });
-
-  // Si ya había un worker al cargar, un cambio de control significa versión nueva activada.
-  const teniaControl = !!navigator.serviceWorker.controller;
-  let recargando = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!teniaControl || recargando) return;
-    recargando = true;
-    location.reload();
-  });
-
-  navigator.serviceWorker.register('./sw.js').then((reg) => {
-    swReg = reg;
-    if (reg.waiting) $('update-bar').hidden = false;
-    reg.addEventListener('updatefound', () => {
-      const nuevo = reg.installing;
-      nuevo?.addEventListener('statechange', () => {
-        if (nuevo.state === 'installed' && navigator.serviceWorker.controller) $('update-bar').hidden = false;
-      });
-    });
-    return navigator.serviceWorker.ready;
-  }).then((reg) => {
-    reg.active?.postMessage({ type: 'estadoOffline' });
-  }).catch((e) => {
-    offlineInfo(`No se pudo activar: ${e?.message || e}`);
-  });
-}
-
-/* ------------------------------------------------------------------ ensayo antes de presentar */
-
-/* Una lista de chequeo para correr en el equipo del pitch (la Lenovo Tab P12) antes de presentar. Cada punto dice
-   ok / ojo / falla y qué hacer. No guarda nada. */
-const Ensayo = {
-  corriendo: false,
-  async run() {
-    if (this.corriendo) return;
-    this.corriendo = true;
-    const ul = $('ensayo-out'), btn = $('btn-ensayo');
-    btn.disabled = true; ul.innerHTML = '';
-    const poner = (nivel, titulo, detalle) => {
-      const li = document.createElement('li');
-      li.className = nivel;
-      li.innerHTML = `<span class="i" aria-hidden="true">${nivel === 'ok' ? '✓' : nivel === 'warn' ? '!' : '✕'}</span><span><b>${esc(titulo)}</b> · ${esc(detalle)}</span>`;
-      li.setAttribute('aria-label', `${nivel === 'ok' ? 'Bien' : nivel === 'warn' ? 'Ojo' : 'Falla'}: ${titulo}. ${detalle}`);
-      ul.appendChild(li);
-    };
-    let stream = null;
-    try {
-      // 1. Sitio seguro (sin HTTPS no hay cámara ni sensores)
-      if (window.isSecureContext === false) poner('bad', 'Conexión', 'El sitio no es seguro (HTTPS): la cámara no va a funcionar. Abre la app desde dief-ysis.github.io/fitgram.');
-      else poner('ok', 'Conexión', 'Sitio seguro.');
-      // 2. Cámara
-      const v = document.createElement('video');
-      v.muted = true; v.playsInline = true;
-      try {
-        stream = await openCameraStream(S.settings.facing);
-        v.srcObject = stream; await v.play().catch(() => {});
-        await waitFor(() => v.videoWidth > 0, 4000);
-        const s = stream.getVideoTracks()[0]?.getSettings?.() || {};
-        poner(v.videoWidth >= 640 ? 'ok' : 'warn', 'Cámara', `${v.videoWidth}×${v.videoHeight}${s.frameRate ? `, ${Math.round(s.frameRate)} cuadros/s` : ''} (${S.settings.facing === 'user' ? 'frontal' : 'trasera'}).`);
-      } catch (e) {
-        const m = cameraErrorMessage(e, { secure: window.isSecureContext !== false });
-        poner('bad', 'Cámara', `${m.title}. ${m.detail}`);
-      }
-      // 3. Detector y velocidad
-      try {
-        await Engine.load(modeloEfectivo(), () => {});
-        if (v.videoWidth) {
-          const ms = [];
-          for (let i = 0; i < 25; i++) {
-            const t0 = performance.now();
-            Engine.detect(v, performance.now(), v.videoWidth / v.videoHeight);
-            ms.push(performance.now() - t0);
-            await new Promise((r) => requestAnimationFrame(r));
-          }
-          const prom = ms.slice(5).reduce((a, b) => a + b, 0) / (ms.length - 5);
-          const fps = Math.min(30, 1000 / Math.max(prom, 1));
-          poner('ok', 'Detector', Engine.info());
-          poner(fps >= 15 ? 'ok' : 'warn', 'Velocidad', `unos ${Math.round(fps)} cuadros por segundo (${Math.round(prom)} ms por cuadro).${fps < 15 ? (modeloEfectivo() === 'lite' ? ' Está bajo 15: cierra otras apps y vuelve a probar.' : ' Está bajo 15: prueba el modelo «Rápido».') : ''}`);
-        } else poner('warn', 'Detector', `${Engine.info()}. Sin cámara no se pudo medir la velocidad.`);
-      } catch (e) { poner('bad', 'Detector', `No cargó: ${e?.message || e}`); }
-      // 4. Sensores
-      try {
-        await Sensors.requestPermission();
-        const est = createTiltEstimator({ facing: S.settings.facing });
-        Sensors.start(est, { facing: S.settings.facing });
-        await new Promise((r) => setTimeout(r, 1500));
-        const st = est.state(performance.now()); Sensors.stop();
-        const ok = st.sensors.orientation || st.sensors.accelerometer;
-        const t = st.lastStill || st.tilt;
-        poner(ok ? 'ok' : 'warn', 'Sensores', ok ? `responden${t && Number.isFinite(t.roll) ? `; inclinación ahora: ${Math.round(Math.abs(t.roll))}°` : ''}.` : (Sensors.permission === 'denied' ? 'permiso rechazado: la inclinación se estimará con la postura.' : 'no responden: la inclinación se estimará con la postura.'));
-      } catch { poner('warn', 'Sensores', 'no se pudieron leer: la inclinación se estimará con la postura.'); }
-      // 5. Voz
-      const hayVoz = 'speechSynthesis' in window;
-      poner(hayVoz && Voice.voice ? 'ok' : hayVoz ? 'warn' : 'bad', 'Voz',
-        !hayVoz ? 'este navegador no habla: los avisos serán solo en pantalla.'
-          : Voice.voice ? `voz en español (${Voice.voice.lang}).${S.settings.voice ? ' Sube el volumen del equipo.' : ' Está apagada en Ajustes.'}`
-            : 'no hay voz en español instalada; puede hablar con acento o en otro idioma.');
-      // 6. Sin conexión
-      try {
-        const keys = (await caches.keys()).filter((k) => k.endsWith('-heavy'));
-        let n = 0;
-        for (const k of keys) n += (await (await caches.open(k)).keys()).length;
-        poner(n >= 3 ? 'ok' : 'warn', 'Sin conexión', n >= 3 ? 'el detector y los modelos están guardados: funciona en modo avión.' : 'todavía no está preparada: toca «Preparar para usar sin conexión» abajo, con wifi.');
-      } catch { poner('warn', 'Sin conexión', 'no se pudo revisar.'); }
-      // 7. Batería y pantalla
-      try {
-        const b = await navigator.getBattery?.();
-        if (b) poner(b.level >= 0.5 || b.charging ? 'ok' : 'warn', 'Batería', `${Math.round(b.level * 100)} %${b.charging ? ', cargando' : ''}.${b.level < 0.5 && !b.charging ? ' Cárgala antes de presentar.' : ''}`);
-      } catch { /* sin dato de batería */ }
-      poner('wakeLock' in navigator ? 'ok' : 'warn', 'Pantalla', 'wakeLock' in navigator ? 'la app mantiene la pantalla encendida durante la prueba.' : 'este navegador puede apagar la pantalla: súbele el tiempo de apagado.');
-    } finally {
-      try { for (const tr of stream?.getTracks() || []) tr.stop(); } catch { /* ignore */ }
-      $('engine-info').textContent = Engine.info();
-      btn.disabled = false; this.corriendo = false;
-    }
-  },
-};
-
-/* ------------------------------------------------------------------ modo stand */
-
-/* Para una feria: cualquiera toma el teléfono, prueba y se lo pasa al siguiente.
-   Tres problemas que resuelve:
-     1. Las tablas son de 18 a 30 (antes 18 a 21), y mucha gente de un jurado queda fuera. Sin
-        esto no se puede ni pasar de la primera pantalla.
-     2. Los resultados de una persona quedaban guardados y la siguiente veía un
-        "avance" que no era suyo.
-     3. El detector pesa varios MB y nadie quiere esperarlo con gente mirando.
-   En modo stand no se escribe nada en el teléfono: saveStore y saveValid salen
-   antes de tocar localStorage. */
-
-const STAND_IDLE_MS = 4 * 60 * 1000;
-let standIdleTimer = null;
-
-const standStatus = (msg) => { $('stand-status').textContent = msg; };
-
-/** Borra lo de la persona anterior. Solo en memoria: en modo stand nunca se guardó. */
-function nextPerson() {
-  S.profile = { age: null, sex: null };
-  S.history = Hist.emptyHistory(TODAS);
-  S.results = {};
-  S.last = null;
-  S.test = null;
-  renderOnb();
-  show('onb');
-}
-
-function touchStandIdle() {
-  clearTimeout(standIdleTimer);
-  if (!S.stand) return;
-  standIdleTimer = setTimeout(() => {
-    if (S.stand && !['run', 'onb'].includes(S.screen)) nextPerson();
-  }, STAND_IDLE_MS);
-}
-
-function enterStand() {
-  S.stand = true;
-  nextPerson();
-  touchStandIdle();
-  standStatus('Cargando el detector…');
-  Engine.load(modeloEfectivo(), (stage, l, t) => {
-    standStatus(stage === 'model'
-      ? `Cargando el detector… ${num(l / 1e6, 0)} de ${t ? num(t / 1e6, 0) : '?'} MB`
-      : 'Iniciando el motor…');
-  }).then(() => standStatus('Detector listo. Nada se guarda en este teléfono.'))
-    .catch((e) => standStatus(`No se pudo cargar el detector: ${e?.message || e}`));
-}
-
-/** Salir recarga, para volver a leer los datos reales que había guardados. */
-function exitStand() {
-  S.stand = false;
-  clearTimeout(standIdleTimer);
-  location.replace(location.pathname);
-}
-
-/* ------------------------------------------------------------------ ajustes */
-
-function renderSettings() {
-  $('set-voice').checked = !!S.settings.voice;
-  $('set-angles').checked = !!S.settings.angles;
-  $('set-calidad').checked = !!S.settings.calidad;
-  $('set-grabar').checked = !!S.settings.grabarVideo;
-  $('set-juego').checked = S.settings.mostrarJuego !== false;
-  $('set-silueta').checked = S.settings.silueta !== false;
-  $('set-tilt').checked = !!S.settings.tiltCorrection;
-  $('set-stand').checked = !!S.stand;
-  $('set-valid').checked = !!S.settings.valid;
-  $('btn-open-valid').hidden = !S.settings.valid;
-  const box = $('model-pills');
-  box.innerHTML = '';
-  for (const [k, l] of [['auto', esTelefono() || S.settings.autoLento ? 'Automático (rápido)' : 'Automático (preciso)'], ['full', 'Preciso'], ['lite', 'Rápido']]) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'pill'; b.textContent = l;
-    b.setAttribute('aria-pressed', String(S.settings.model === k));
-    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; Est.guardar(); renderSettings(); });   // elegir de nuevo vuelve a medir
-    box.appendChild(b);
-  }
-  $('engine-info').textContent = Engine.info();
 }
 
 /* ------------------------------------------------------------------ arranque */
@@ -475,7 +172,7 @@ function bind() {
   });
   $('btn-update').addEventListener('click', () => {
     $('update-bar').hidden = true;
-    swReg?.waiting?.postMessage({ type: 'activarAhora' });
+    activarVersionNueva();
   });
   $('onb-age-num').addEventListener('input', (e) => {
     const v = parseInt(e.target.value, 10);

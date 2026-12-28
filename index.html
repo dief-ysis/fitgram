@@ -1173,132 +1173,6 @@ const Arbol = {
 
 return { Arbol, conectarArbol };
 })();
-// ---- camara.mjs ----
-__mods["camara"] = (() => {
-/* ====================================================================
-   FitGram — cámara: abrirla con la resolución que conviene a cada equipo.
-   (separado de app.mjs el 27-nov-2026)
-   ==================================================================== */
-
-/** Teléfono (pantalla táctil chica) frente a tablet o computador. */
-function esTelefono() {
-  try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; }
-}
-
-/** Espera a que `pred()` sea verdadero, o a que pasen `ms` milisegundos. */
-function waitFor(pred, ms) {
-  return new Promise((res) => {
-    const t0 = performance.now();
-    const f = () => (pred() || performance.now() - t0 > ms ? res() : setTimeout(f, 50));
-    f();
-  });
-}
-
-async function openCameraStream(facing) {
-  const md = navigator.mediaDevices;
-  if (!md?.getUserMedia) throw new Error('getUserMedia no disponible');
-  return md.getUserMedia({
-    audio: false,
-    // En teléfonos, 640x360: MediaPipe igual achica la imagen a 256x256 para detectar, así que más píxeles solo
-    // cuestan copiarlos a la GPU en cada cuadro, y eso pesa en los teléfonos viejos (26-dic; antes 960x540).
-    // Tablets y computadores siguen en 1280x720 (27-nov).
-    video: esTelefono()
-      ? { facingMode: facing, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } }
-      : { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-  });
-}
-
-return { esTelefono, waitFor, openCameraStream };
-})();
-// ---- camara-errores.mjs ----
-__mods["camara-errores"] = (() => {
-/**
- * Qué decirle a la persona cuando la cámara no abre.
- *
- * Son funciones puras y sin DOM a propósito: así se prueban en Node sin
- * levantar un navegador, que es donde esto es difícil de reproducir —hay que
- * denegar un permiso a mano para ver cada mensaje.
- */
-const CAMERA_ERROR_NAMES = ['NotAllowedError', 'NotFoundError', 'NotReadableError', 'AbortError',
-  'OverconstrainedError', 'SecurityError', 'DevicesNotFoundError', 'TrackStartError', 'PermissionDeniedError'];
-
-/** True si el fallo viene de pedir la cámara y no de otra cosa. */
-function esErrorDeCamara(e) {
-  const name = e?.name || '';
-  const msg = String(e?.message || e || '');
-  return CAMERA_ERROR_NAMES.includes(name) || /getUserMedia|mediaDevices|cámara|camera/i.test(msg);
-}
-
-/**
- * Qué decirle a la persona cuando la cámara no abre.
- *
- * El texto anterior daba por hecho que la app corría dentro de un visor
- * embebido y, ante cualquier fallo de permiso, mandaba a «abrir la versión web
- * publicada en un sitio HTTPS». En el sitio real eso es un callejón sin salida:
- * la persona ya está en HTTPS y lo único que pasó es que tocó «Bloquear».
- * Ahora se distingue cada caso y se dice cómo arreglarlo.
- *
- * Pura a propósito: se prueba en Node.
- * @param {{name?:string, message?:string}|null|undefined} e
- * @param {{secure?:boolean}} opts `secure` es window.isSecureContext
- * @returns {{title:string, detail:string}}
- */
-function cameraErrorMessage(e, { secure = true } = {}) {
-  const name = e?.name || '';
-  const msg = String(e?.message || e || 'error desconocido');
-
-  // Sin contexto seguro el navegador nunca va a entregar la cámara: eso manda.
-  if (!secure) {
-    return {
-      title: 'La cámara necesita una conexión segura',
-      detail: 'Los navegadores solo entregan la cámara en sitios seguros. Abre FitGram en su dirección https:// y vuelve a intentarlo. Mientras tanto puedes usar «Grabar video» o «Elegir video» y analizar una grabación.',
-    };
-  }
-
-  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission|not allowed|denied/i.test(msg)) {
-    return {
-      title: 'Falta el permiso de la cámara',
-      detail: 'Tu navegador bloqueó el acceso. Toca el candado o el ícono de cámara en la barra de direcciones, permite la cámara para este sitio y vuelve a iniciar la prueba. Si prefieres no darlo, usa «Grabar video»: se abre la cámara del teléfono y FitGram analiza la grabación.',
-    };
-  }
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-    return {
-      title: 'No encontré ninguna cámara',
-      detail: 'Este aparato no tiene una cámara disponible. Puedes usar «Elegir video» y analizar una grabación hecha con otro teléfono.',
-    };
-  }
-  if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError') {
-    return {
-      title: 'La cámara está ocupada',
-      detail: 'Otra app la tiene tomada: la cámara del sistema, una videollamada u otra pestaña. Ciérrala y vuelve a intentarlo.',
-    };
-  }
-  if (name === 'OverconstrainedError') {
-    return {
-      title: 'No pude abrir esa cámara',
-      detail: 'La cámara pedida no existe o no acepta esa resolución. Prueba con el botón de cambiar de cámara, o analiza una grabación con «Grabar video».',
-    };
-  }
-  if (name === 'SecurityError') {
-    return {
-      title: 'El navegador bloqueó la cámara',
-      detail: 'La configuración de seguridad de este navegador no permite abrirla. Revisa los permisos del sitio, o analiza una grabación con «Grabar video».',
-    };
-  }
-  if (/getUserMedia|mediaDevices/i.test(msg)) {
-    return {
-      title: 'Este navegador no entrega la cámara',
-      detail: `No está disponible la función para pedir la cámara (${msg}). Usa «Grabar video» o «Elegir video» y FitGram analiza la grabación.`,
-    };
-  }
-  return {
-    title: 'No se pudo abrir la cámara',
-    detail: `${msg}. Puedes intentar de nuevo, o usar «Grabar video» y analizar la grabación.`,
-  };
-}
-
-return { CAMERA_ERROR_NAMES, esErrorDeCamara, cameraErrorMessage };
-})();
 // ---- compartir.mjs ----
 __mods["compartir"] = (() => {
 /* ====================================================================
@@ -1506,6 +1380,132 @@ function toCSV(history, order, describe = () => ({})) {
 
 return { removeResult, toCSV, noComparable, MAX_PER_TEST, CYCLE_DAYS, emptyHistory, trim, latestOf, latestMap,
   migrateStore, pushResult, bestOf, deltaOf, roundsOf, dueInfo, deltaText, sparkPoints };
+})();
+// ---- camara.mjs ----
+__mods["camara"] = (() => {
+/* ====================================================================
+   FitGram — cámara: abrirla con la resolución que conviene a cada equipo.
+   (separado de app.mjs el 27-nov-2026)
+   ==================================================================== */
+
+/** Teléfono (pantalla táctil chica) frente a tablet o computador. */
+function esTelefono() {
+  try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; }
+}
+
+/** Espera a que `pred()` sea verdadero, o a que pasen `ms` milisegundos. */
+function waitFor(pred, ms) {
+  return new Promise((res) => {
+    const t0 = performance.now();
+    const f = () => (pred() || performance.now() - t0 > ms ? res() : setTimeout(f, 50));
+    f();
+  });
+}
+
+async function openCameraStream(facing) {
+  const md = navigator.mediaDevices;
+  if (!md?.getUserMedia) throw new Error('getUserMedia no disponible');
+  return md.getUserMedia({
+    audio: false,
+    // En teléfonos, 640x360: MediaPipe igual achica la imagen a 256x256 para detectar, así que más píxeles solo
+    // cuestan copiarlos a la GPU en cada cuadro, y eso pesa en los teléfonos viejos (26-dic; antes 960x540).
+    // Tablets y computadores siguen en 1280x720 (27-nov).
+    video: esTelefono()
+      ? { facingMode: facing, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } }
+      : { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+  });
+}
+
+return { esTelefono, waitFor, openCameraStream };
+})();
+// ---- camara-errores.mjs ----
+__mods["camara-errores"] = (() => {
+/**
+ * Qué decirle a la persona cuando la cámara no abre.
+ *
+ * Son funciones puras y sin DOM a propósito: así se prueban en Node sin
+ * levantar un navegador, que es donde esto es difícil de reproducir —hay que
+ * denegar un permiso a mano para ver cada mensaje.
+ */
+const CAMERA_ERROR_NAMES = ['NotAllowedError', 'NotFoundError', 'NotReadableError', 'AbortError',
+  'OverconstrainedError', 'SecurityError', 'DevicesNotFoundError', 'TrackStartError', 'PermissionDeniedError'];
+
+/** True si el fallo viene de pedir la cámara y no de otra cosa. */
+function esErrorDeCamara(e) {
+  const name = e?.name || '';
+  const msg = String(e?.message || e || '');
+  return CAMERA_ERROR_NAMES.includes(name) || /getUserMedia|mediaDevices|cámara|camera/i.test(msg);
+}
+
+/**
+ * Qué decirle a la persona cuando la cámara no abre.
+ *
+ * El texto anterior daba por hecho que la app corría dentro de un visor
+ * embebido y, ante cualquier fallo de permiso, mandaba a «abrir la versión web
+ * publicada en un sitio HTTPS». En el sitio real eso es un callejón sin salida:
+ * la persona ya está en HTTPS y lo único que pasó es que tocó «Bloquear».
+ * Ahora se distingue cada caso y se dice cómo arreglarlo.
+ *
+ * Pura a propósito: se prueba en Node.
+ * @param {{name?:string, message?:string}|null|undefined} e
+ * @param {{secure?:boolean}} opts `secure` es window.isSecureContext
+ * @returns {{title:string, detail:string}}
+ */
+function cameraErrorMessage(e, { secure = true } = {}) {
+  const name = e?.name || '';
+  const msg = String(e?.message || e || 'error desconocido');
+
+  // Sin contexto seguro el navegador nunca va a entregar la cámara: eso manda.
+  if (!secure) {
+    return {
+      title: 'La cámara necesita una conexión segura',
+      detail: 'Los navegadores solo entregan la cámara en sitios seguros. Abre FitGram en su dirección https:// y vuelve a intentarlo. Mientras tanto puedes usar «Grabar video» o «Elegir video» y analizar una grabación.',
+    };
+  }
+
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission|not allowed|denied/i.test(msg)) {
+    return {
+      title: 'Falta el permiso de la cámara',
+      detail: 'Tu navegador bloqueó el acceso. Toca el candado o el ícono de cámara en la barra de direcciones, permite la cámara para este sitio y vuelve a iniciar la prueba. Si prefieres no darlo, usa «Grabar video»: se abre la cámara del teléfono y FitGram analiza la grabación.',
+    };
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return {
+      title: 'No encontré ninguna cámara',
+      detail: 'Este aparato no tiene una cámara disponible. Puedes usar «Elegir video» y analizar una grabación hecha con otro teléfono.',
+    };
+  }
+  if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError') {
+    return {
+      title: 'La cámara está ocupada',
+      detail: 'Otra app la tiene tomada: la cámara del sistema, una videollamada u otra pestaña. Ciérrala y vuelve a intentarlo.',
+    };
+  }
+  if (name === 'OverconstrainedError') {
+    return {
+      title: 'No pude abrir esa cámara',
+      detail: 'La cámara pedida no existe o no acepta esa resolución. Prueba con el botón de cambiar de cámara, o analiza una grabación con «Grabar video».',
+    };
+  }
+  if (name === 'SecurityError') {
+    return {
+      title: 'El navegador bloqueó la cámara',
+      detail: 'La configuración de seguridad de este navegador no permite abrirla. Revisa los permisos del sitio, o analiza una grabación con «Grabar video».',
+    };
+  }
+  if (/getUserMedia|mediaDevices/i.test(msg)) {
+    return {
+      title: 'Este navegador no entrega la cámara',
+      detail: `No está disponible la función para pedir la cámara (${msg}). Usa «Grabar video» o «Elegir video» y FitGram analiza la grabación.`,
+    };
+  }
+  return {
+    title: 'No se pudo abrir la cámara',
+    detail: `${msg}. Puedes intentar de nuevo, o usar «Grabar video» y analizar la grabación.`,
+  };
+}
+
+return { CAMERA_ERROR_NAMES, esErrorDeCamara, cameraErrorMessage };
 })();
 // ---- game.mjs ----
 __mods["game"] = (() => {
@@ -2003,8 +2003,8 @@ __mods["skeleton"] = (() => {
 // FitGram v0 — src/skeleton.mjs
 //
 // Mapas de articulaciones (BlazePose 33 → Human3.6M 17 / COCO 17), PoseFrame → Joints, suavizado 1€,
-// el dibujo 2D sobre el video en vivo, un visor 3D sin dependencias sobre un canvas 2D, y la
-// interfaz de "elevador" 2D→3D (puntos de mundo de MediaPipe hoy, VideoPose3D ONNX en la fase 2).
+// el modelo de pose puro. El dibujo 2D está en ui/esqueleto-2d.mjs, el visor 3D en ui/vista-3d.mjs y el
+// elevador 2D→3D en infra/lifter.mjs.
 //
 // Reglas del módulo (CONTRACT.md): ES2022, sin dependencias, sin tocar el DOM al cargar el módulo,
 // funciona igual en Node 22 y en navegadores de celular.
@@ -2366,244 +2366,6 @@ class PoseSmoother {
   }
 }
 
-// ───────────────────────────── Dibujo 2D sobre el video ─────────────────────────────
-
-/**
- * Arma la función `project(nx, ny) → [px, py]` que necesita drawSkeleton2D para un video mostrado con
- * CSS `object-fit: cover` (por defecto) o `'contain'` y `object-position: 50% 50%` dentro de una caja de
- * `width × height` px de CSS. `mirror` = el elemento de video está volteado con `transform: scaleX(-1)`
- * (vista de selfie). `scale` multiplica la salida (pasar devicePixelRatio cuando el contexto del canvas
- * NO está ya escalado por él, junto con `opts.scale` de drawSkeleton2D).
- * @param {{videoWidth:number, videoHeight:number, width:number, height:number, mirror?:boolean, fit?:'cover'|'contain', scale?:number}} p
- * @returns {(nx:number, ny:number) => number[]}
- */
-function makeCoverProjection({ videoWidth, videoHeight, width, height, mirror = false, fit = 'cover', scale = 1 }) {
-  const vw = videoWidth > 0 ? videoWidth : width, vh = videoHeight > 0 ? videoHeight : height;
-  const k = (fit === 'contain' ? Math.min : Math.max)(width / vw, height / vh);
-  const dw = vw * k, dh = vh * k, ox = (width - dw) / 2, oy = (height - dh) / 2;
-  return (nx, ny) => [(ox + (mirror ? 1 - nx : nx) * dw) * scale, (oy + ny * dh) * scale];
-}
-
-/** Junta los colores dados con los por defecto; acepta `axial` o su alias `axis`. */
-function resolveColors(c) {
-  const d = SKELETON_CONFIG.colors;
-  return { left: c?.left || d.left, right: c?.right || d.right, axial: c?.axial || c?.axis || d.axial };
-}
-
-// Casillas de dibujo: 0..16 = articulaciones H36M, luego 17 l_heel, 18 r_heel, 19 l_foot, 20 r_foot.
-const SK_NSLOT = 21;
-const SK_FOOT_BP = Object.freeze([29, 30, 31, 32]);
-const SK_SLOT = Object.freeze({ ...HI, nose: 9, l_heel: 17, r_heel: 18, l_foot: 19, r_foot: 20 });
-// Lado de cada casilla: 0 eje, 1 izquierda, 2 derecha.
-const SK_SLOT_SIDE = Uint8Array.from({ length: SK_NSLOT }, (_, i) =>
-  (i >= 17 ? (i % 2 ? 1 : 2) : H_SIDE[i] === 'left' ? 1 : H_SIDE[i] === 'right' ? 2 : 0));
-// Segmentos = 16 huesos H36M + triángulos de los pies (tobillo → talón → punta → tobillo).
-const SK_SEGS = Object.freeze([...H36M.bones, [6, 17], [17, 19], [19, 6], [3, 18], [18, 20], [20, 3]]);
-const SK_NSEG = SK_SEGS.length;
-// Definición de ángulos anatómicos (con prefijo l_/r_): [extremo A, vértice, extremo B].
-const SK_ANGLE_DEF = Object.freeze({
-  elbow: ['shoulder', 'elbow', 'wrist'], knee: ['hip', 'knee', 'ankle'], hip: ['shoulder', 'hip', 'knee'],
-  shoulder: ['hip', 'shoulder', 'elbow'], ankle: ['knee', 'ankle', 'foot'],
-});
-// Arreglos de trabajo (la geometría no pide memoria en cada cuadro).
-const SK_PX = new Float64Array(SK_NSLOT), SK_PY = new Float64Array(SK_NSLOT);
-const SK_PZ = new Float64Array(SK_NSLOT), SK_PV = new Float64Array(SK_NSLOT);
-const SK_ORDER2 = new Int16Array(SK_NSEG + SK_NSLOT), SK_DEPTH2 = new Float64Array(SK_NSEG + SK_NSLOT);
-
-/** Ordena los índices 0..n-1 por profundidad, primero el mayor (más lejano); ordenamiento por inserción estable. */
-function skSortFarFirst(order, depth, n) {
-  for (let i = 0; i < n; i++) order[i] = i;
-  for (let i = 1; i < n; i++) {
-    const k = order[i], d = depth[k];
-    let j = i - 1;
-    while (j >= 0 && depth[order[j]] < d) { order[j + 1] = order[j]; j--; }
-    order[j + 1] = k;
-  }
-}
-
-function skFinite2(i) {
-  return Number.isFinite(SK_PX[i]) && Number.isFinite(SK_PY[i]);
-}
-
-/** Resuelve un ángulo a casillas [a, vértice, b], o null. Articulación sin prefijo → el lado más visible. */
-function skAngleSlots(spec) {
-  const name = String(spec && spec.joint || '');
-  let side = name.startsWith('l_') ? 'l_' : name.startsWith('r_') ? 'r_' : '';
-  const def = SK_ANGLE_DEF[side ? name.slice(2) : name];
-  if (!def) return null;
-  if (!side) {
-    const vis = (p) => SK_PV[SK_SLOT[p + def[0]]] + SK_PV[SK_SLOT[p + def[1]]] + SK_PV[SK_SLOT[p + def[2]]];
-    side = vis('l_') >= vis('r_') ? 'l_' : 'r_';
-  }
-  const bw = Array.isArray(spec.between) ? spec.between : null;
-  const a = SK_SLOT[bw ? bw[0] : side + def[0]], v = SK_SLOT[side + def[1]], b = SK_SLOT[bw ? bw[1] : side + def[2]];
-  return a === undefined || b === undefined ? null : [a, v, b];
-}
-
-/**
- * Dibuja el esqueleto Human3.6M (desde `frame.lm` con blazeposeToH36M) y ambos pies sobre un video.
- * Los huesos son líneas de punta redonda con un borde oscuro fino (se leen sobre cualquier video), las
- * articulaciones son puntos rellenos con un anillo claro, en colores izquierda/derecha/eje; se dibuja de
- * lejos a cerca según `lm.z`. Las de visibilidad < `minVisibility` van tenues y punteadas. Nunca lanza
- * error con datos parciales (se saltan los puntos que faltan o NaN). No borra el canvas salvo con `opts.clear`.
- * @param {CanvasRenderingContext2D} ctx contexto del dibujo (px de CSS salvo que uses opts.scale)
- * @param {{lm:Array<{x:number,y:number,z?:number,visibility?:number}>}} frame PoseFrame
- * @param {object} [opts]
- * @param {number} [opts.width] ancho del canvas para la proyección por defecto (por defecto ctx.canvas.width)
- * @param {number} [opts.height] alto del canvas para la proyección por defecto
- * @param {boolean} [opts.mirror] la proyección por defecto voltea x (vista de selfie)
- * @param {(nx:number, ny:number) => number[]} [opts.project] imagen normalizada → px del canvas (ver makeCoverProjection)
- * @param {string[]} [opts.highlight] articulaciones a destacar: nombres H36M, 'nose', 'l_heel', 'r_foot'…; 'knee' sin prefijo = ambos lados
- * @param {Array<{joint:string, value?:number|null, between?:string[]}>} [opts.angles] arcos + etiquetas, p. ej.
- *   `{ joint: 'l_elbow', value: 92 }`. joint ∈ {l_,r_,}{elbow,knee,hip,shoulder,ankle} (hip = hombro–cadera–rodilla;
- *   sin prefijo = el lado más visible); `value` null → el ángulo 2D medido en pantalla; `between` cambia los extremos.
- * @param {number} [opts.minVisibility=0.5]
- * @param {{left?:string, right?:string, axial?:string}} [opts.colors]
- * @param {number} [opts.scale=1] multiplica grosores, radios y tamaño de letra (p. ej. devicePixelRatio)
- * @param {boolean} [opts.clear=false] primero clearRect(0, 0, width, height)
- */
-function drawSkeleton2D(ctx, frame, opts = {}) {
-  if (!ctx || !frame || !Array.isArray(frame.lm) || frame.lm.length === 0) return;
-  const cfg = SKELETON_CONFIG.draw2D;
-  const width = opts.width ?? ctx.canvas?.width ?? 0, height = opts.height ?? ctx.canvas?.height ?? 0;
-  const mirror = !!opts.mirror;
-  const project = typeof opts.project === 'function' ? opts.project
-    : (nx, ny) => [(mirror ? 1 - nx : nx) * width, ny * height];
-  const minVis = opts.minVisibility ?? SKELETON_CONFIG.minVisibility;
-  const vector = opts.estilo === 'vector';
-  const col = vector ? VECTOR_ESTILO.colores : resolveColors(opts.colors);
-  const sideColor = [col.axial, col.left, col.right];
-  const s = opts.scale > 0 ? opts.scale : 1;
-  const lm = opts.completarOculto ? completarLadoOculto(frame.lm, minVis) : frame.lm;
-  const h = blazeposeToH36M(lm);
-  for (let i = 0; i < SK_NSLOT; i++) {
-    const p = i < 17 ? h[i] : lm[SK_FOOT_BP[i - 17]];
-    let x = NaN, y = NaN;
-    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
-      const q = project(p.x, p.y);
-      if (q) { x = q[0]; y = q[1]; }
-    }
-    const v = p ? (i < 17 ? p.v : visOf(p)) : 0;
-    SK_PX[i] = x; SK_PY[i] = y;
-    SK_PZ[i] = p && Number.isFinite(p.z) ? p.z : 0;
-    SK_PV[i] = Number.isFinite(v) ? v : 0;
-  }
-  // Casillas destacadas.
-  const hi = new Set();
-  for (const n of opts.highlight || []) {
-    if (SK_SLOT[n] !== undefined) hi.add(SK_SLOT[n]);
-    else if (SK_SLOT['l_' + n] !== undefined) { hi.add(SK_SLOT['l_' + n]); hi.add(SK_SLOT['r_' + n]); }
-  }
-  // Orden de profundidad: segmentos (z media) y articulaciones (z, un poco más cerca para tapar sus huesos).
-  for (let k = 0; k < SK_NSEG; k++) SK_DEPTH2[k] = (SK_PZ[SK_SEGS[k][0]] + SK_PZ[SK_SEGS[k][1]]) / 2;
-  for (let i = 0; i < SK_NSLOT; i++) SK_DEPTH2[SK_NSEG + i] = SK_PZ[i] - 1e-3;
-  skSortFarFirst(SK_ORDER2, SK_DEPTH2, SK_NSEG + SK_NSLOT);
-
-  ctx.save();
-  if (opts.clear && ctx.clearRect) ctx.clearRect(0, 0, width, height);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  const dashes = typeof ctx.setLineDash === 'function';
-  let bw = cfg.boneWidth * s, ow = cfg.outlineWidth * s, jr = cfg.jointRadius * s, rw = cfg.ringWidth * s;
-  let halo = cfg.outlineColor, tronco = 0;
-  if (vector) {
-    // Vector: grosor proporcional al tronco (como la silueta guía), halo blanco y articulaciones blancas con aro de color.
-    tronco = skFinite2(0) && skFinite2(8) ? Math.hypot(SK_PX[0] - SK_PX[8], SK_PY[0] - SK_PY[8]) : 0;
-    bw = Math.max(4 * s, tronco * VECTOR_ESTILO.grosor); ow = Math.max(1.5, bw * 0.3);
-    jr = bw * 0.45; rw = Math.max(1.5, bw * 0.3); halo = VECTOR_ESTILO.halo;
-  }
-  const alerta = opts.alerta && opts.alerta.slots ? opts.alerta : null;
-  const enAlerta = (i) => !!alerta && alerta.slots.has(i);
-  for (let n = 0; n < SK_NSEG + SK_NSLOT; n++) {
-    const item = SK_ORDER2[n];
-    if (item < SK_NSEG) {
-      const [a, b] = SK_SEGS[item];
-      if (!skFinite2(a) || !skFinite2(b)) continue;
-      if (vector && (b === 9 || b === 10)) continue;          // la cabeza de Vector es un círculo (se dibuja al final)
-      const faded = Math.min(SK_PV[a], SK_PV[b]) < minVis;
-      const w = item >= 16 ? bw * cfg.footWidthFactor : bw;
-      const rojo = enAlerta(a) && enAlerta(b);
-      ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
-      if (dashes) ctx.setLineDash(faded ? [w * 0.9, w * 1.9] : []);
-      ctx.beginPath();
-      ctx.moveTo(SK_PX[a], SK_PY[a]);
-      ctx.lineTo(SK_PX[b], SK_PY[b]);
-      if (rojo) {                                              // resplandor rojo que late con el aviso
-        ctx.save(); ctx.globalAlpha *= 0.55 * alerta.fuerza; ctx.strokeStyle = VECTOR_ESTILO.alerta;
-        ctx.lineWidth = w * 3.4 + 2 * ow; ctx.stroke(); ctx.restore();
-      }
-      ctx.strokeStyle = halo;
-      ctx.lineWidth = w + 2 * ow;
-      ctx.stroke();
-      ctx.strokeStyle = rojo ? VECTOR_ESTILO.alerta : sideColor[SK_SLOT_SIDE[b]];
-      ctx.lineWidth = w;
-      ctx.stroke();
-    } else {
-      const i = item - SK_NSEG;
-      if (!skFinite2(i)) continue;
-      if (vector && (i === 9 || i === 10)) continue;
-      const x = SK_PX[i], y = SK_PY[i], faded = SK_PV[i] < minVis;
-      const color = enAlerta(i) ? VECTOR_ESTILO.alerta : sideColor[SK_SLOT_SIDE[i]];
-      const r = jr * (i >= 17 ? 0.7 : i === 7 ? 0.75 : 1) * (hi.has(i) ? 1.25 : 1);
-      if (dashes) ctx.setLineDash([]);
-      if (hi.has(i)) {
-        const R = r * cfg.highlightFactor + 2 * s;
-        ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
-        ctx.beginPath(); ctx.arc(x, y, R, 0, TWO_PI);
-        ctx.fillStyle = color; ctx.globalAlpha *= 0.3; ctx.fill();
-        ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
-        ctx.strokeStyle = cfg.outlineColor; ctx.lineWidth = rw + 2 * ow; ctx.stroke();
-        ctx.strokeStyle = cfg.ringColor; ctx.lineWidth = rw; ctx.stroke();
-      }
-      ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
-      if (!faded) {
-        // Vector: aro de color y centro blanco; estilo clásico: aro blanco y centro de color.
-        ctx.beginPath(); ctx.arc(x, y, r + rw + ow, 0, TWO_PI); ctx.fillStyle = halo; ctx.fill();
-        ctx.beginPath(); ctx.arc(x, y, r + rw, 0, TWO_PI); ctx.fillStyle = vector ? color : cfg.ringColor; ctx.fill();
-        ctx.beginPath(); ctx.arc(x, y, r, 0, TWO_PI); ctx.fillStyle = vector ? '#FFFFFF' : color; ctx.fill();
-      } else {
-        ctx.beginPath(); ctx.arc(x, y, r, 0, TWO_PI); ctx.fillStyle = color; ctx.fill();
-        if (dashes) ctx.setLineDash([2 * s, 2 * s]);
-        ctx.strokeStyle = cfg.ringColor; ctx.lineWidth = rw; ctx.stroke();
-      }
-    }
-  }
-  if (dashes) ctx.setLineDash([]);
-  ctx.globalAlpha = 1;
-  if (vector) skCabezaVector(ctx, tronco, bw, enAlerta(9) || enAlerta(10));
-  if (Array.isArray(opts.angles)) {
-    for (const spec of opts.angles) skDrawAngle(ctx, spec, cfg, s, width, height);
-  }
-  ctx.restore();
-}
-
-/* Estilo Vector (29-nov): el esqueleto en vivo con la cara de la mascota del pitch, igual que la silueta guía. */
-const VECTOR_ESTILO = Object.freeze({
-  colores: Object.freeze({ axial: '#222427', left: '#3D9EDB', right: '#E8633F' }),
-  halo: 'rgba(255,255,255,0.88)',
-  alerta: '#FF1F3D',          // rojo intenso: tiene que distinguirse del naranja del lado derecho
-  grosor: 0.085,     // grosor del hueso como fracción del largo del tronco (pelvis–tórax)
-  cabeza: 0.3,       // radio de la cabeza como fracción del tronco
-});
-
-/** Cabeza redonda de Vector: entre la nariz y la coronilla, con halo blanco. */
-function skCabezaVector(ctx, tronco, bw, rojo) {
-  const ok9 = skFinite2(9), ok10 = skFinite2(10);
-  if (!ok9 && !ok10) return;
-  const cx = ok9 && ok10 ? (SK_PX[9] + SK_PX[10]) / 2 : ok10 ? SK_PX[10] : SK_PX[9];
-  const cy = ok9 && ok10 ? (SK_PY[9] + SK_PY[10]) / 2 : ok10 ? SK_PY[10] : SK_PY[9];
-  const r = Math.max(bw * 1.4, tronco * VECTOR_ESTILO.cabeza * 0.75);
-  // cuello: del tórax al borde de la cabeza
-  if (skFinite2(8)) {
-    ctx.beginPath(); ctx.moveTo(SK_PX[8], SK_PY[8]); ctx.lineTo(cx, cy);
-    ctx.strokeStyle = VECTOR_ESTILO.halo; ctx.lineWidth = bw * 1.6; ctx.stroke();
-    ctx.strokeStyle = VECTOR_ESTILO.colores.axial; ctx.lineWidth = bw; ctx.stroke();
-  }
-  ctx.beginPath(); ctx.arc(cx, cy, r, 0, TWO_PI);
-  ctx.fillStyle = rojo ? VECTOR_ESTILO.alerta : VECTOR_ESTILO.colores.axial; ctx.fill();
-  ctx.strokeStyle = VECTOR_ESTILO.halo; ctx.lineWidth = Math.max(2, bw * 0.45); ctx.stroke();
-}
-
 /* Avisos en el cuerpo (29-nov, pedido de Elías): cuando la app corrige, la parte responsable se pone roja.
    Casillas: 0 pelvis, 1/4 caderas, 2/5 rodillas, 3/6 tobillos, 7 columna, 8 tórax, 9 nariz, 10 cabeza,
    11/14 hombros, 12/15 codos, 13/16 muñecas, 17-20 pies. */
@@ -2663,768 +2425,7 @@ function completarLadoOculto(lm, minVis = SKELETON_CONFIG.minVisibility) {
   return out;
 }
 
-/** Dibuja un arco de ángulo + la etiqueta "92°" (ver opts.angles de drawSkeleton2D). */
-function skDrawAngle(ctx, spec, cfg, s, width, height) {
-  const slots = skAngleSlots(spec);
-  if (!slots) return;
-  const [a, v, b] = slots;
-  if (!skFinite2(a) || !skFinite2(v) || !skFinite2(b)) return;
-  const vx = SK_PX[v], vy = SK_PY[v];
-  const ax = SK_PX[a] - vx, ay = SK_PY[a] - vy, bx = SK_PX[b] - vx, by = SK_PY[b] - vy;
-  const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
-  if (la < 1 || lb < 1) return;
-  const ta = Math.atan2(ay, ax);
-  let d = Math.atan2(by, bx) - ta;
-  if (d > Math.PI) d -= TWO_PI; else if (d <= -Math.PI) d += TWO_PI;
-  const value = Number.isFinite(spec.value) ? spec.value : Math.abs(d) * 180 / Math.PI;
-  const r = Math.max(8 * s, Math.min(cfg.angleRadius * s, 0.6 * Math.min(la, lb)));
-  ctx.beginPath(); ctx.moveTo(vx, vy); ctx.arc(vx, vy, r, ta, ta + d, d < 0); ctx.closePath();
-  ctx.fillStyle = cfg.angleFill; ctx.fill();
-  ctx.beginPath(); ctx.arc(vx, vy, r, ta, ta + d, d < 0);
-  ctx.strokeStyle = cfg.outlineColor; ctx.lineWidth = 4 * s; ctx.stroke();
-  ctx.strokeStyle = cfg.labelColor; ctx.lineWidth = 2 * s; ctx.stroke();
-  // Dirección de la etiqueta: bisectriz exterior (lejos de ambos huesos); casi recto → lejos del tronco.
-  let ux = -(ax / la + bx / lb), uy = -(ay / la + by / lb), ul = Math.hypot(ux, uy);
-  if (ul < 0.25) {
-    ux = -ay / la; uy = ax / la; ul = 1;
-    const cx = skFinite2(7) ? SK_PX[7] : vx, cy = skFinite2(7) ? SK_PY[7] : vy;
-    if (ux * (vx - cx) + uy * (vy - cy) < 0) { ux = -ux; uy = -uy; }
-  }
-  ux /= ul; uy /= ul;
-  const px = Math.round(cfg.labelSize * s);
-  const text = `${Math.round(value)}°`;
-  ctx.font = cfg.labelFont.replace('{px}', String(px));
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const tw = typeof ctx.measureText === 'function' ? (ctx.measureText(text)?.width || 0) : 0;
-  const dist = r + 4 * s + Math.max(tw / 2, px * 0.5) * Math.abs(ux) + px * 0.55 * Math.abs(uy);
-  let lx = vx + ux * dist, ly = vy + uy * dist;
-  if (width > 0) lx = Math.min(Math.max(lx, tw / 2 + 2), width - tw / 2 - 2);
-  if (height > 0) ly = Math.min(Math.max(ly, px / 2 + 2), height - px / 2 - 2);
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = cfg.labelOutline; ctx.lineWidth = 3.5 * s; ctx.strokeText(text, lx, ly);
-  ctx.fillStyle = cfg.labelColor; ctx.fillText(text, lx, ly);
-}
-
-// ───────────────────────────── Visor 3D ─────────────────────────────
-
-const V3_SHADES = 8; // niveles de sombra por profundidad guardados por color de lado
-const V3_SIDE = Uint8Array.from(H_SIDE, (s) => (s === 'left' ? 1 : s === 'right' ? 2 : 0));
-const V3_VIEWS = Object.freeze({
-  front: Object.freeze({ yaw: 0, pitch: 0.08 }),
-  side: Object.freeze({ yaw: Math.PI / 2, pitch: 0.08 }),
-  top: Object.freeze({ yaw: 0, pitch: 1.5 }),
-});
-
-/** Lee '#rgb', '#rrggbb(aa)' o 'rgb()/rgba()' como [r, g, b] (0..255), si no null. */
-function parseRGB(c) {
-  const s = typeof c === 'string' ? c.trim() : '';
-  let m = /^#([0-9a-f]{3})$/i.exec(s);
-  if (m) return [...m[1]].map((d) => parseInt(d + d, 16));
-  m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(s);
-  if (m) return [0, 2, 4].map((k) => parseInt(m[1].slice(k, k + 2), 16));
-  m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(s);
-  return m ? [+m[1], +m[2], +m[3]] : null;
-}
-
-/** Reloj siempre creciente en ms. */
-function nowMs() {
-  const p = globalThis.performance;
-  return p && typeof p.now === 'function' ? p.now() : Date.now();
-}
-
-/** Lleva un ángulo a [−π, π). */
-function wrapPi(a) {
-  const r = (a + Math.PI) % TWO_PI;
-  return (r < 0 ? r + TWO_PI : r) - Math.PI;
-}
-
-function clamp(x, lo, hi) {
-  return x < lo ? lo : x > hi ? hi : x;
-}
-
-/**
- * Visor 3D de las 17 articulaciones Human3.6M dibujado con la API 2D simple del canvas (sin WebGL, sin librerías).
- * Los puntos de entrada son metros en la convención de MediaPipe (x a la derecha, y HACIA ABAJO, z profundidad,
- * z menor = más cerca); por dentro pasan a un sistema con y hacia arriba (X = x, Y = −y, Z = −z).
- * - Suelo: plano horizontal bajo el punto de apoyo más bajo — mín(tobillo más bajo − 8 cm, articulación más
- *   baja − 3 cm) — suponiendo imagen-abajo = gravedad (teléfono derecho). La pose se muestra anclada al
- *   suelo, así en una sentadilla baja el cuerpo en vez de subir el suelo.
- * - Cámara en perspectiva que orbita el eje de la pelvis (con transición; altura = mitad de la caja del
- *   cuerpo); su distancia se ajusta sola para que el cuerpo entero quepa. Vistas fijas con setView().
- * - Dibuja una grilla de suelo suave que se desvanece con la distancia, una sombra vertical suave, y huesos y
- *   articulaciones ordenados de lejos a cerca, más gruesos y claros cuanto más cerca; los de v < minVisibility tenues.
- * - Interacción: arrastrar (mouse/dedo, con captura del puntero) orbita; doble toque/doble clic →
- *   'front'. El constructor pone `touch-action: none` en el canvas (la página no se desplaza al arrastrar).
- * - Mientras la cámara transita, se arrastra o gira sola, el visor se vuelve a dibujar con
- *   requestAnimationFrame, así la app solo tiene que llamar render() después de setPose().
- * El tamaño del canvas se da con CSS; resize() (llamado solo por un ResizeObserver si existe) lee su
- * caja de CSS y devicePixelRatio. render() cuesta bastante menos de 1 ms de JS para 17 articulaciones.
- */
-class View3D {
-  /**
-   * @param {HTMLCanvasElement} canvas
-   * @param {object} [opts]
-   * @param {{left?:string, right?:string, axial?:string, axis?:string}} [opts.colors] colores de los miembros (`axis` = alias de `axial`)
-   * @param {string} [opts.background='#0E1318'] color CSS; 'transparent' o 'rgba(0,0,0,0)' deja ver lo de atrás
-   * @param {boolean} [opts.grid=true] grilla del suelo, foco de luz y sombra
-   * @param {boolean} [opts.autoRotate=false] giro lento tipo tornamesa cuando no se arrastra
-   * @param {number} [opts.minVisibility=0.5] articulaciones y huesos bajo esto se dibujan tenues
-   * @param {'front'|'side'|'top'} [opts.view='front'] vista inicial
-   */
-  constructor(canvas, opts = {}) {
-    const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-    if (!ctx) throw new TypeError('View3D: a canvas with a 2D context is required');
-    const cfg = SKELETON_CONFIG.view3D;
-    /** @type {HTMLCanvasElement} */ this.canvas = canvas;
-    /** @type {CanvasRenderingContext2D} */ this.ctx = ctx;
-    /** Opciones vigentes. */
-    this.opts = {
-      grid: opts.grid !== false, autoRotate: !!opts.autoRotate, background: opts.background ?? cfg.background,
-      minVisibility: opts.minVisibility ?? SKELETON_CONFIG.minVisibility,
-    };
-    this.setColors(opts.colors);
-    this._gridStyles = cfg.gridAlphas.map((a) => `rgba(${cfg.gridRGB},${a})`);
-    this._spotGrad = null;
-    // Pose en el sistema de dibujo (X a la derecha, Y arriba, Z hacia la cámara de frente) + visibilidad.
-    this._P = new Float64Array(51).fill(NaN);
-    this._V = new Float64Array(17);
-    this._hasPose = false;
-    this._fresh = true; // la próxima pose fija el objetivo y el ajuste de la cámara sin transición
-    // Arreglos de trabajo: coordenadas de pantalla y profundidad de articulaciones y sus sombras, grilla, orden.
-    this._sx = new Float64Array(17); this._sy = new Float64Array(17); this._sd = new Float64Array(17);
-    this._hx = new Float64Array(17); this._hy = new Float64Array(17);
-    const M = 2 * Math.round(cfg.gridHalf / cfg.gridStep) + 1;
-    this._gx = new Float64Array(M * M); this._gy = new Float64Array(M * M);
-    this._order = new Int16Array(33); this._depth = new Float64Array(33);
-    this._ps = new Float64Array(2);  // último resultado de la proyección (sx, sy)
-    this._cam = new Float64Array(12); // posición de la cámara, derecha, arriba, atrás (vectores unitarios)
-    // Estado de la cámara (actual + objetivo), todo con transición en render().
-    const v0 = V3_VIEWS[opts.view] || V3_VIEWS.front;
-    this._yaw = this._tyaw = v0.yaw;
-    this._pitch = this._tpitch = v0.pitch;
-    this._dist = this._need = 3.6;
-    this._cx = 0; this._cy = 0.85; this._cz = 0; this._floor = -0.95;
-    this._w = 0; this._h = 0; this._dpr = 1; this._f = 1;
-    this._lastT = NaN; this._lastRender = -Infinity; this._raf = 0;
-    this._drag = null; this._tap = null; this._destroyed = false;
-    const st = canvas.style;
-    if (st) {
-      st.touchAction = 'none'; st.userSelect = 'none'; st.webkitUserSelect = 'none';
-      st.webkitTapHighlightColor = 'transparent';
-    }
-    this._onDown = (e) => this._pointerDown(e);
-    this._onMove = (e) => this._pointerMove(e);
-    this._onUp = (e) => this._pointerUp(e);
-    if (typeof canvas.addEventListener === 'function') {
-      canvas.addEventListener('pointerdown', this._onDown);
-      canvas.addEventListener('pointermove', this._onMove);
-      canvas.addEventListener('pointerup', this._onUp);
-      canvas.addEventListener('pointercancel', this._onUp);
-    }
-    this._ro = null;
-    if (typeof globalThis.ResizeObserver === 'function') {
-      this._ro = new globalThis.ResizeObserver(() => { if (this.resize()) this.render(); });
-      this._ro.observe(canvas);
-    }
-    this.resize();
-  }
-
-  /**
-   * Cambia los colores de los miembros (`axis` se acepta como alias de `axial`). Los colores que no son
-   * hex/rgb() se usan tal cual, sin sombra por profundidad.
-   * @param {{left?:string, right?:string, axial?:string, axis?:string}} [colors]
-   */
-  setColors(colors) {
-    const c = resolveColors(colors), dark = SKELETON_CONFIG.view3D.depthDarken;
-    this._shade = [c.axial, c.left, c.right].map((css) => {
-      const rgb = parseRGB(css);
-      return Array.from({ length: V3_SHADES }, (_, k) => {
-        if (!rgb) return css;
-        const f = 1 - dark * k / (V3_SHADES - 1);
-        return `rgb(${Math.round(rgb[0] * f)},${Math.round(rgb[1] * f)},${Math.round(rgb[2] * f)})`;
-      });
-    });
-  }
-
-  /**
-   * Fija la pose que se muestra (los valores se copian). Después hay que llamar render().
-   * @param {Array<{x:number, y:number, z?:number, v?:number, visibility?:number}|number[]>|null} points17
-   *   17 articulaciones H36M en metros, convención de MediaPipe (x a la derecha, y HACIA ABAJO, z profundidad;
-   *   z menor = más cerca), relativas a la raíz o no; también acepta arreglos `[x, y, z]`. Las que faltan o NaN
-   *   se saltan; null borra.
-   */
-  setPose(points17) {
-    let n = 0;
-    for (let i = 0; i < 17; i++) {
-      const p = points17 ? points17[i] : null;
-      const arr = Array.isArray(p);
-      const x = p == null ? NaN : arr ? p[0] : p.x, y = p == null ? NaN : arr ? p[1] : p.y;
-      const z0 = p == null ? NaN : arr ? p[2] : p.z, z = Number.isFinite(z0) ? z0 : 0;
-      const ok = Number.isFinite(x) && Number.isFinite(y);
-      this._P[3 * i] = ok ? x : NaN; this._P[3 * i + 1] = ok ? -y : NaN; this._P[3 * i + 2] = ok ? -z : NaN;
-      const v = p && !arr ? (p.v ?? p.visibility ?? 1) : 1;
-      this._V[i] = Number.isFinite(v) ? v : 1;
-      if (ok) n++;
-    }
-    this._hasPose = n >= 2;
-    if (!this._hasPose) this._fresh = true;
-  }
-
-  /**
-   * Lleva la cámara a una vista fija con transición: 'front' = el punto de vista de la cámara del teléfono
-   * (sin espejo, un poco elevado para ver el suelo), 'side' = 90° a la derecha de la cámara, 'top' = desde
-   * arriba con el teléfono abajo de la pantalla. Los nombres desconocidos se ignoran.
-   * @param {'front'|'side'|'top'} name
-   * @param {{instant?: boolean}} [o] instant = saltar sin transición
-   */
-  setView(name, o = {}) {
-    const v = V3_VIEWS[name];
-    if (!v) return;
-    this._tyaw = this._yaw + wrapPi(v.yaw - this._yaw);
-    this._tpitch = v.pitch;
-    if (o.instant) { this._yaw = this._tyaw; this._pitch = this._tpitch; }
-    this._kick();
-  }
-
-  /**
-   * Foto de la cámara: yaw/pitch actuales (radianes), los ángulos hacia los que transita (goalYaw/goalPitch),
-   * distancia (m) y objetivo de la órbita (sistema de dibujo: y arriba, suelo en 0).
-   * @returns {{yaw:number, pitch:number, goalYaw:number, goalPitch:number, distance:number, target:number[]}}
-   */
-  get camera() {
-    return {
-      yaw: this._yaw, pitch: this._pitch, goalYaw: this._tyaw, goalPitch: this._tpitch,
-      distance: this._dist, target: [this._cx, this._cy, this._cz],
-    };
-  }
-
-  /**
-   * Vuelve a leer el tamaño CSS del canvas y devicePixelRatio (tope 3) y ajusta el búfer interno.
-   * Sin tamaño del DOM (p. ej. en las pruebas) usa canvas.width/height con razón 1.
-   * @returns {boolean} true si cambió el tamaño CSS o la razón de píxeles
-   */
-  resize() {
-    const c = this.canvas;
-    const dom = typeof c.clientWidth === 'number';
-    const w = dom ? c.clientWidth : (c.width || 0), h = dom ? c.clientHeight : (c.height || 0);
-    const dpr = dom ? Math.min(3, globalThis.devicePixelRatio || 1) : 1;
-    const changed = w !== this._w || h !== this._h || dpr !== this._dpr;
-    this._w = w; this._h = h; this._dpr = dpr;
-    if (dom && w > 0 && h > 0) {
-      const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
-      if (c.width !== bw) c.width = bw;
-      if (c.height !== bh) c.height = bh;
-      // Un canvas sin tamaño CSS sigue sus atributos: se fija para no caer en un ciclo de redimensionar.
-      if (c.style && (c.clientWidth !== w || c.clientHeight !== h)) { c.style.width = `${w}px`; c.style.height = `${h}px`; }
-    }
-    return changed;
-  }
-
-  /** Quita oyentes y observadores y cancela los cuadros pendientes (el canvas queda como está). */
-  destroy() {
-    this._destroyed = true;
-    const c = this.canvas;
-    if (typeof c.removeEventListener === 'function') {
-      c.removeEventListener('pointerdown', this._onDown);
-      c.removeEventListener('pointermove', this._onMove);
-      c.removeEventListener('pointerup', this._onUp);
-      c.removeEventListener('pointercancel', this._onUp);
-    }
-    if (this._raf && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(this._raf);
-    this._raf = 0; this._drag = null;
-    if (this._ro) { this._ro.disconnect(); this._ro = null; }
-  }
-
-  /** @private */
-  _pointerDown(e) {
-    if (this._drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    this._drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: nowMs(), moved: false };
-    try { this.canvas.setPointerCapture?.(e.pointerId); } catch { /* not capturable: drag still works inside */ }
-    if (e.cancelable !== false) e.preventDefault?.();
-  }
-
-  /** @private */
-  _pointerMove(e) {
-    const d = this._drag;
-    if (!d || e.pointerId !== d.id) return;
-    const cfg = SKELETON_CONFIG.view3D;
-    const dx = e.clientX - d.x, dy = e.clientY - d.y;
-    d.x = e.clientX; d.y = e.clientY;
-    if (Math.hypot(d.x - d.x0, d.y - d.y0) > cfg.tapSlopPx) d.moved = true;
-    const k = cfg.dragPerSide / Math.max(100, Math.min(this._w, this._h) || 0);
-    this._yaw = this._tyaw = this._yaw - dx * k;
-    this._pitch = this._tpitch = clamp(this._pitch + dy * k, cfg.pitchMin, cfg.pitchMax);
-    this._kick();
-  }
-
-  /** @private pointerup / pointercancel; dos toques rápidos → setView('front'). */
-  _pointerUp(e) {
-    const d = this._drag;
-    if (!d || e.pointerId !== d.id) return;
-    this._drag = null;
-    try { this.canvas.releasePointerCapture?.(e.pointerId); } catch { /* already released */ }
-    const cfg = SKELETON_CONFIG.view3D, t = nowMs();
-    if (e.type !== 'pointerup' || d.moved || t - d.t0 > cfg.tapMaxMs) { this._tap = null; return; }
-    const p = this._tap;
-    if (p && t - p.t < cfg.doubleTapMs && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 3 * cfg.tapSlopPx) {
-      this._tap = null;
-      this.setView('front');
-    } else {
-      this._tap = { t, x: e.clientX, y: e.clientY };
-    }
-  }
-
-  /**
-   * Dibuja un cuadro: fondo, suelo (foco de luz + grilla que se desvanece + sombra) y el esqueleto.
-   * Mueve la cámara según el tiempo desde el dibujo anterior (tope 0,1 s) y se sigue dibujando en
-   * cuadros de animación mientras la cámara se mueve. Nunca lanza error con poses parciales.
-   */
-  render() {
-    if (this._destroyed) return;
-    if (!(this._w > 0 && this._h > 0)) {
-      this.resize();
-      if (!(this._w > 0 && this._h > 0)) return;
-    }
-    const t = nowMs();
-    const dt = Number.isFinite(this._lastT) ? clamp((t - this._lastT) / 1000, 0, 0.1) : 0;
-    this._lastT = t;
-    this._lastRender = t;
-    this._update(dt);
-    const ctx = this.ctx, bg = this.opts.background;
-    ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.clearRect(0, 0, this._w, this._h);
-    if (bg && bg !== 'transparent') { ctx.fillStyle = bg; ctx.fillRect(0, 0, this._w, this._h); }
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if (this.opts.grid) this._drawFloor(ctx);
-    if (this._hasPose) this._drawPose(ctx);
-    ctx.globalAlpha = 1;
-    if (this._animating()) this._kick();
-  }
-
-  /** @private Hace transitar ángulos, objetivo y distancia de ajuste; calcula el suelo y la base de la cámara. */
-  _update(dt) {
-    const cfg = SKELETON_CONFIG.view3D, P = this._P, C = this._cam;
-    const ease = (tau) => (dt > 0 ? 1 - Math.exp(-dt / tau) : 0);
-    if (!this._drag) {
-      if (this.opts.autoRotate) this._tyaw += cfg.autoRotateSpeed * dt;
-      this._yaw += wrapPi(this._tyaw - this._yaw) * ease(cfg.easeSeconds);
-      this._pitch += (this._tpitch - this._pitch) * ease(cfg.easeSeconds);
-      if (Math.abs(wrapPi(this._tyaw - this._yaw)) < 1e-4) this._yaw = this._tyaw;
-      if (Math.abs(this._tpitch - this._pitch) < 1e-4) this._pitch = this._tpitch;
-    }
-    const cy = Math.cos(this._yaw), sy = Math.sin(this._yaw), cp = Math.cos(this._pitch), sp = Math.sin(this._pitch);
-    C[3] = cy; C[4] = 0; C[5] = -sy;             // derecha (horizontal)
-    C[9] = sy * cp; C[10] = sp; C[11] = cy * cp; // atrás: objetivo → cámara
-    C[6] = C[10] * C[5] - C[11] * C[4];          // arriba = atrás × derecha
-    C[7] = C[11] * C[3] - C[9] * C[5];
-    C[8] = C[9] * C[4] - C[10] * C[3];
-    this._f = 0.5 * Math.min(this._w, this._h) / Math.tan(cfg.fovDeg * Math.PI / 360);
-    if (this._hasPose) {
-      let lowAll = Infinity, lowAnkle = Infinity;
-      for (let i = 0; i < 17; i++) {
-        const y = P[3 * i + 1];
-        if (y < lowAll) lowAll = y;
-        if ((i === 3 || i === 6) && y < lowAnkle) lowAnkle = y;
-      }
-      const fl = this._floor = Math.min(lowAnkle - cfg.ankleHeight, lowAll - cfg.floorClearance);
-      // Objetivo: X/Z de la pelvis (centroide si falta); altura = mitad de la caja anclada al suelo.
-      let tx = P[0], tz = P[2], top = 0, n = 0, mx = 0, mz = 0;
-      for (let i = 0; i < 17; i++) {
-        if (!Number.isFinite(P[3 * i])) continue;
-        mx += P[3 * i]; mz += P[3 * i + 2]; n++;
-        top = Math.max(top, P[3 * i + 1] - fl);
-      }
-      if (!Number.isFinite(tx)) { tx = mx / n; tz = mz / n; }
-      const k = this._fresh ? 1 : ease(cfg.followSeconds);
-      this._cx += (tx - this._cx) * k; this._cy += (top / 2 - this._cy) * k; this._cz += (tz - this._cz) * k;
-      // Ajuste: la menor distancia que deja cada articulación dentro de framing × media vista (y minDepth adelante).
-      const ex = (this._w / 2) / this._f * cfg.framing, ey = (this._h / 2) / this._f * cfg.framing;
-      let need = cfg.minDistance, rad = 0;
-      for (let i = 0; i < 17; i++) {
-        if (!Number.isFinite(P[3 * i])) continue;
-        const px = P[3 * i] - this._cx, py = P[3 * i + 1] - fl - this._cy, pz = P[3 * i + 2] - this._cz;
-        rad = Math.max(rad, Math.hypot(px, py, pz));
-        const a = Math.abs(px * C[3] + py * C[4] + pz * C[5]) / ex;
-        const b = Math.abs(px * C[6] + py * C[7] + pz * C[8]) / ey;
-        const d = Math.max(a, b, cfg.minDepth) + px * C[9] + py * C[10] + pz * C[11];
-        if (d > need) need = d;
-      }
-      this._need = need = Math.min(Math.max(need, cfg.radiusDistance * rad), cfg.maxDistance);
-      this._dist += (need - this._dist) * (this._fresh ? 1 : ease(need > this._dist ? cfg.easeSeconds : cfg.fitSeconds));
-      this._fresh = false;
-    }
-    C[0] = this._cx + this._dist * C[9];
-    C[1] = this._cy + this._dist * C[10];
-    C[2] = this._cz + this._dist * C[11];
-  }
-
-  /**
-   * @private Proyecta un punto de dibujo (Y medida desde el suelo) en this._ps (px de CSS).
-   * @returns {number} profundidad en metros, NaN si queda detrás del plano cercano (this._ps queda NaN)
-   */
-  _proj(X, Y, Z) {
-    const C = this._cam, ps = this._ps;
-    const qx = X - C[0], qy = Y - C[1], qz = Z - C[2];
-    const depth = -(qx * C[9] + qy * C[10] + qz * C[11]);
-    if (!(depth > SKELETON_CONFIG.view3D.near)) { ps[0] = NaN; ps[1] = NaN; return NaN; }
-    const k = this._f / depth;
-    ps[0] = this._w / 2 + (qx * C[3] + qy * C[4] + qz * C[5]) * k;
-    ps[1] = this._h / 2 - (qx * C[6] + qy * C[7] + qz * C[8]) * k;
-    return depth;
-  }
-
-  /** @private Foco de luz y grilla circular (que se desvanece con la distancia) en el plano del suelo Y = 0. */
-  _drawFloor(ctx) {
-    const cfg = SKELETON_CONFIG.view3D, C = this._cam, ps = this._ps, R = cfg.gridHalf;
-    const cx = this._cx, cz = this._cz;
-    if (typeof ctx.createRadialGradient === 'function') {
-      if (!this._spotGrad) {
-        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-        g.addColorStop(0, `rgba(${cfg.gridRGB},${cfg.spotAlpha})`);
-        g.addColorStop(1, `rgba(${cfg.gridRGB},0)`);
-        this._spotGrad = g;
-      }
-      // Sin roll de cámara → el disco proyectado es casi una elipse alineada con los ejes.
-      const r = 0.8 * R, hl = Math.hypot(C[9], C[11]) || 1, bx = r * C[9] / hl, bz = r * C[11] / hl;
-      this._proj(cx - r * C[3], 0, cz - r * C[5]); const xL = ps[0];
-      this._proj(cx + r * C[3], 0, cz + r * C[5]); const xR = ps[0];
-      this._proj(cx + bx, 0, cz + bz); const yN = ps[1];
-      this._proj(cx - bx, 0, cz - bz); const yF = ps[1];
-      const rx = Math.abs(xR - xL) / 2, ry = Math.abs(yN - yF) / 2;
-      if (rx > 1 && ry > 0.5) {
-        ctx.save();
-        ctx.translate((xL + xR) / 2, (yN + yF) / 2);
-        ctx.scale(rx, ry);
-        ctx.beginPath(); ctx.arc(0, 0, 1, 0, TWO_PI);
-        ctx.fillStyle = this._spotGrad; ctx.fill();
-        ctx.restore();
-      }
-    }
-    const step = cfg.gridStep, N = Math.round(R / step), M = 2 * N + 1, gx = this._gx, gy = this._gy;
-    const ox = Math.round(cx / step) * step, oz = Math.round(cz / step) * step;
-    for (let i = 0; i < M; i++) {
-      for (let j = 0; j < M; j++) {
-        this._proj(ox + (i - N) * step, 0, oz + (j - N) * step);
-        gx[i * M + j] = ps[0]; gy[i * M + j] = ps[1];
-      }
-    }
-    const nb = this._gridStyles.length, half = step / 2;
-    ctx.lineWidth = 1;
-    for (let b = 0; b < nb; b++) { // un trazo por anillo de desvanecido
-      ctx.beginPath();
-      let any = false;
-      for (let i = 0; i < M; i++) {
-        for (let j = 0; j < M; j++) {
-          const k = i * M + j;
-          if (gx[k] !== gx[k]) continue; // NaN: detrás de la cámara
-          const x0 = ox + (i - N) * step - cx, z0 = oz + (j - N) * step - cz;
-          if (i + 1 < M && gx[k + M] === gx[k + M] && Math.floor(Math.hypot(x0 + half, z0) / R * nb) === b) {
-            ctx.moveTo(gx[k], gy[k]); ctx.lineTo(gx[k + M], gy[k + M]); any = true;
-          }
-          if (j + 1 < M && gx[k + 1] === gx[k + 1] && Math.floor(Math.hypot(x0, z0 + half) / R * nb) === b) {
-            ctx.moveTo(gx[k], gy[k]); ctx.lineTo(gx[k + 1], gy[k + 1]); any = true;
-          }
-        }
-      }
-      if (any) { ctx.strokeStyle = this._gridStyles[b]; ctx.stroke(); }
-    }
-  }
-
-  /** @private Sombra suave, luego huesos, articulaciones y cabeza ordenados de lejos a cerca. */
-  _drawPose(ctx) {
-    const cfg = SKELETON_CONFIG.view3D, P = this._P, V = this._V, fl = this._floor, f = this._f, ps = this._ps;
-    const sx = this._sx, sy = this._sy, sd = this._sd, hx = this._hx, hy = this._hy;
-    const order = this._order, depth = this._depth, minVis = this.opts.minVisibility;
-    let dmin = Infinity, dmax = -Infinity;
-    for (let i = 0; i < 17; i++) {
-      const X = P[3 * i], Z = P[3 * i + 2];
-      const d = sd[i] = this._proj(X, P[3 * i + 1] - fl, Z);
-      sx[i] = ps[0]; sy[i] = ps[1];
-      if (d < dmin) dmin = d;
-      if (d > dmax) dmax = d;
-      this._proj(X, 0, Z); hx[i] = ps[0]; hy[i] = ps[1];
-    }
-    if (!(dmax >= dmin)) return;
-    const span = dmax - dmin > 1e-6 ? dmax - dmin : 1;
-    const boneW = (d) => clamp(2 * cfg.boneRadius * f / d, cfg.minPx, cfg.maxPx);
-    if (this.opts.grid) { // sombra: huesos bajados en vertical al suelo, dos pasadas suaves
-      ctx.beginPath();
-      let any = false;
-      for (let i = 1; i < 17; i++) {
-        const a = H36M_PARENTS[i];
-        if (i !== 10 && hx[a] === hx[a] && hx[i] === hx[i]) { ctx.moveTo(hx[a], hy[a]); ctx.lineTo(hx[i], hy[i]); any = true; }
-      }
-      if (any) {
-        const w = 1.5 * boneW(this._dist);
-        ctx.strokeStyle = '#000';
-        ctx.globalAlpha = 0.45 * cfg.shadowAlpha; ctx.lineWidth = 2.4 * w; ctx.stroke();
-        ctx.globalAlpha = cfg.shadowAlpha; ctx.lineWidth = w; ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-    }
-    // Cabeza: esfera en torno al punto medio(neck_nose, coronilla); reemplaza el hueso 9→10 y el punto 9.
-    let hd = NaN, hsx = NaN, hsy = NaN, hr = 0, hm = cfg.headRadius;
-    const ok9 = Number.isFinite(P[27]), ok10 = Number.isFinite(P[30]);
-    if (ok9 || ok10) {
-      const i0 = ok9 ? 9 : 10, i1 = ok10 ? 10 : 9;
-      hd = this._proj((P[3 * i0] + P[3 * i1]) / 2, (P[3 * i0 + 1] + P[3 * i1 + 1]) / 2 - fl, (P[3 * i0 + 2] + P[3 * i1 + 2]) / 2);
-      hsx = ps[0]; hsy = ps[1];
-      const len = Math.hypot(P[27] - P[30], P[28] - P[31], P[29] - P[32]);
-      hm = clamp(Number.isFinite(len) ? 0.6 * len : cfg.headRadius, 0.07, 0.13);
-      hr = clamp(hm * f / hd, 2.5, 60);
-    }
-    // Elementos: 0..15 huesos (articulación hija = elemento + 1), 16..32 articulaciones; invisible → −∞ (al final).
-    for (let i = 1; i < 17; i++) {
-      const d = i === 10 ? NaN : (sd[H36M_PARENTS[i]] + sd[i]) / 2;
-      depth[i - 1] = d === d ? d : -Infinity;
-    }
-    for (let j = 0; j < 17; j++) {
-      const d = j === 9 ? NaN : j === 10 ? hd - hm : sd[j] - cfg.jointRadius;
-      depth[16 + j] = d === d ? d : -Infinity;
-    }
-    skSortFarFirst(order, depth, 33);
-    for (let n = 0; n < 33; n++) {
-      const it = order[n], dd = depth[it];
-      if (dd === -Infinity) break;
-      const lvl = Math.round(clamp((dd - dmin) / span, 0, 1) * (V3_SHADES - 1));
-      if (it < 16) {
-        const b = it + 1, a = H36M_PARENTS[b], w = boneW(dd);
-        ctx.globalAlpha = Math.min(V[a], V[b]) < minVis ? cfg.fadedAlpha : 1;
-        ctx.beginPath(); ctx.moveTo(sx[a], sy[a]); ctx.lineTo(sx[b], sy[b]);
-        ctx.strokeStyle = cfg.outline; ctx.lineWidth = w + 2; ctx.stroke();
-        ctx.strokeStyle = this._shade[V3_SIDE[b]][lvl]; ctx.lineWidth = w; ctx.stroke();
-        if (w >= 4) { // franja brillante: se lee como un tubo
-          const o = 0.18 * w;
-          ctx.beginPath(); ctx.moveTo(sx[a] - o, sy[a] - o); ctx.lineTo(sx[b] - o, sy[b] - o);
-          ctx.strokeStyle = cfg.gloss; ctx.lineWidth = 0.3 * w; ctx.stroke();
-        }
-      } else {
-        const j = it - 16, head = j === 10;
-        const r = head ? hr : clamp(cfg.jointRadius * f / sd[j], cfg.minPx, 0.6 * cfg.maxPx);
-        ctx.globalAlpha = V[j] < minVis ? cfg.fadedAlpha : 1;
-        ctx.beginPath(); ctx.arc(head ? hsx : sx[j], head ? hsy : sy[j], r, 0, TWO_PI);
-        ctx.fillStyle = this._shade[V3_SIDE[j]][lvl]; ctx.fill();
-        ctx.strokeStyle = cfg.ring; ctx.lineWidth = head ? 1.5 : Math.max(1, 0.3 * r); ctx.stroke();
-      }
-    }
-  }
-
-  /** @private Verdadero mientras la cámara se sigue moviendo sola (transición, giro automático, ajuste). */
-  _animating() {
-    return this.opts.autoRotate || this._yaw !== this._tyaw || this._pitch !== this._tpitch
-      || Math.abs(this._need - this._dist) > 0.005 * this._dist;
-  }
-
-  /** @private Agenda un dibujo propio en el próximo cuadro de animación (solo navegadores). */
-  _kick() {
-    if (this._raf || this._destroyed || typeof globalThis.requestAnimationFrame !== 'function') return;
-    this._raf = globalThis.requestAnimationFrame(() => {
-      this._raf = 0;
-      if (nowMs() - this._lastRender > 12) this.render();
-      else if (this._animating()) this._kick();
-    });
-  }
-}
-
-// ───────────────────────────── Elevadores 2D → 3D ─────────────────────────────
-
-/**
- * Crea un elevador 2D→3D. Los dos tipos comparten una interfaz:
- * `{ kind, ready, push(frame), lift(frame) → points | null, liftAsync(frame?) → Promise<points | null>, reset() }`
- * donde points = 17 articulaciones Human3.6M `{x, y, z, v}` en metros, ejes de MediaPipe (x a la derecha,
- * y HACIA ABAJO, z profundidad), origen en la pelvis (= centro de caderas), listas para View3D#setPose.
- * - 'mediapipe' (v0): `lift(frame)` = blazeposeToH36M(frame.world); null si falta frame.world.
- *   Sin estado, siempre listo.
- * - 'videopose3d' (fase 2): un {@link VideoPose3DLifter} (opts como su constructor); devuelve null
- *   hasta que se fija una sesión ONNX con setSession(). Los pesos son CC BY-NC 4.0 (no comercial).
- * @param {'mediapipe'|'videopose3d'} [kind='mediapipe']
- * @param {object} [opts] opciones de VideoPose3DLifter
- * @returns {{kind:string, ready:boolean, push:Function, lift:Function, liftAsync:Function, reset:Function}}
- */
-function createLifter(kind = 'mediapipe', opts = {}) {
-  if (kind === 'videopose3d') return new VideoPose3DLifter(opts);
-  if (kind !== 'mediapipe') throw new RangeError(`createLifter: unknown kind "${kind}"`);
-  const lift = (frame) => (frame && Array.isArray(frame.world) && frame.world.length ? blazeposeToH36M(frame.world) : null);
-  let last = null;
-  return {
-    kind: 'mediapipe',
-    ready: true,
-    push(frame) { last = frame || null; },
-    lift,
-    async liftAsync(frame) { return lift(frame || last); },
-    reset() { last = null; },
-  };
-}
-
-/**
- * Elevador de la fase 2: VideoPose3D (Pavllo et al., CVPR 2019 — convoluciones temporales dilatadas sobre
- * puntos 2D) exportado a ONNX con `tools/export_videopose3d_onnx.py` y corrido con onnxruntime-web.
- * Entrada: puntos COCO-17 (tomados de `lm` de BlazePose) de los últimos `receptiveField` cuadros,
- * normalizados como en VideoPose3D (normalizeScreenCoordinates sobre una imagen nominal de refHeight·aspect ×
- * refHeight; el resultado no depende de refHeight). Entrada/salida del modelo: `[1, RF, 17, 2]` → `[1, 1, 17, 3]`.
- * Salida: 17 articulaciones H36M en el espacio de cámara de VideoPose3D (metros, relativas a la raíz, x a la
- * derecha, y hacia abajo, z adelante — los mismos ejes y orientación que world de MediaPipe), centradas en la raíz.
- *
- * LICENCIA Y VALIDEZ: los pesos preentrenados (`pretrained_h36m_detectron_coco.bin`) son
- * CC BY-NC 4.0 — solo uso no comercial. Se entrenaron con Human3.6M (acciones cotidianas de pie,
- * 4 cámaras fijas, 50 fps) y nunca han visto flexiones, planchas ni otros ejercicios en el suelo: la fase 2
- * tiene que ajustar y/o validar el modelo con videos de FitGram antes de que algún resultado dependa de él.
- *
- * Tiempos: el modelo de referencia (simétrico) predice el cuadro del CENTRO de su ventana. Con
- * `window: 'causal'` (por defecto; exacto para un modelo entrenado con causal=True) la ventana son los
- * últimos RF cuadros, así un modelo simétrico se atrasa (RF−1)/2 cuadros (4 s a 30 fps con RF 243).
- * `window: 'edge'` centra el cuadro más nuevo y lo repite en la mitad futura (el relleno de borde de
- * VideoPose3D al final de una secuencia): sin atraso, algo menos preciso. No se hace aquí: el aumento por
- * volteo de VideoPose3D al predecir, ni llevar la entrada de 30 fps a los 50 fps del entrenamiento.
- */
-class VideoPose3DLifter {
-  /**
-   * @param {{receptiveField?: 243|81|27, refHeight?: number, window?: 'causal'|'edge'}} [opts]
-   */
-  constructor(opts = {}) {
-    const d = SKELETON_CONFIG.lifter;
-    const rf = opts.receptiveField ?? d.receptiveField;
-    if (![27, 81, 243].includes(rf)) throw new RangeError('VideoPose3DLifter: receptiveField must be 27, 81 or 243');
-    /** @type {'videopose3d'} */ this.kind = 'videopose3d';
-    /** Cuadros de contexto 2D por predicción (3^bloques). @type {number} */ this.receptiveField = rf;
-    /** Alto nominal del cuadro (px) para pasar de píxeles a normalizado. @type {number} */
-    this.refHeight = opts.refHeight ?? d.refHeight;
-    /** Alineación de la ventana, ver la descripción de la clase. @type {'causal'|'edge'} */
-    this.window = opts.window === 'edge' ? 'edge' : 'causal';
-    /** Verdadero una vez que se llamó setSession(). @type {boolean} */ this.ready = false;
-    /** InferenceSession de onnxruntime-web (null hasta fijarla). */ this.session = null;
-    /** Espacio de nombres de onnxruntime-web (null hasta fijarlo). */ this.ort = null;
-    /** Último error de inferencia de lift() (null si no hay). */ this.error = null;
-    this._buf = new Float32Array(rf * 34); // búfer en anillo: COCO-17 normalizado (x, y) por cuadro
-    this._head = 0;  // próxima casilla a escribir
-    this._count = 0; // cuadros guardados (≤ rf)
-    this._vis = null; // visibilidades H36M del cuadro más nuevo
-    this._last = null;
-    this._lastPushT = NaN;
-    this._busy = false;
-  }
-
-  /** Cuadros guardados ahora (≤ receptiveField). @type {number} */
-  get length() {
-    return this._count;
-  }
-
-  /** Borra los cuadros guardados y el último resultado (clip o sesión nueva). */
-  reset() {
-    this._head = 0; this._count = 0; this._vis = null; this._last = null; this._lastPushT = NaN;
-  }
-
-  /**
-   * Agrega un cuadro al búfer en anillo. Se ignoran: cuadros sin 33 puntos y un cuadro con el mismo `t`
-   * que el anterior (así llamar lift() dos veces para un cuadro no hace daño). Una coordenada no finita
-   * repite el valor del cuadro anterior (0 en el primero).
-   * @param {{t?: number, lm: Array<{x:number, y:number, visibility?:number}>, aspect: number}} frame PoseFrame
-   * @returns {boolean} true si el cuadro se agregó
-   */
-  push(frame) {
-    const lm = frame && frame.lm;
-    if (!Array.isArray(lm) || lm.length < 33) return false;
-    if (Number.isFinite(frame.t) && frame.t === this._lastPushT) return false;
-    this._lastPushT = frame.t;
-    const aspect = Number.isFinite(frame.aspect) && frame.aspect > 0 ? frame.aspect : 1;
-    const h = this.refHeight, w = h * aspect;
-    const px = COCO17_FROM_BLAZEPOSE.map((i) => (lm[i] ? [lm[i].x * w, lm[i].y * h] : [NaN, NaN]));
-    const xy = normalizeScreenCoordinates(px, w, h);
-    const rf = this.receptiveField, o = this._head * 34, prev = ((this._head + rf - 1) % rf) * 34;
-    for (let k = 0; k < 34; k++) {
-      const v = xy[k >> 1][k & 1];
-      this._buf[o + k] = Number.isFinite(v) ? v : (this._count ? this._buf[prev + k] : 0);
-    }
-    this._head = (this._head + 1) % rf;
-    this._count = Math.min(this._count + 1, rf);
-    this._vis = blazeposeToH36M(lm).map((p) => p.v);
-    return true;
-  }
-
-  /**
-   * La entrada del modelo para los cuadros guardados, del más viejo al más nuevo: Float32Array(RF × 17 × 2).
-   * 'causal': los últimos RF cuadros, rellenados a la izquierda repitiendo el más viejo mientras haya menos.
-   * 'edge': los últimos (RF+1)/2 cuadros (rellenados igual), luego (RF−1)/2 copias del más nuevo.
-   * @returns {Float32Array|null} null si no se ha agregado ningún cuadro
-   */
-  inputData() {
-    const rf = this.receptiveField, n = this._count;
-    if (!n) return null;
-    const out = new Float32Array(rf * 34);
-    const past = this.window === 'edge' ? (rf + 1) / 2 : rf; // casillas de la ventana hasta el cuadro más nuevo
-    const oldest = (this._head - n + rf) % rf;
-    for (let k = 0; k < rf; k++) {
-      const idx = clamp(k + n - past, 0, n - 1); // cuadro guardado para la casilla k (con relleno de borde a ambos lados)
-      const slot = ((oldest + idx) % rf) * 34;
-      out.set(this._buf.subarray(slot, slot + 34), k * 34);
-    }
-    return out;
-  }
-
-  /**
-   * Fija la sesión ONNX, p. ej. `lifter.setSession(await ort.InferenceSession.create(url), ort)`.
-   * @param {{inputNames: string[], outputNames?: string[], run: Function}} session onnxruntime-web InferenceSession
-   * @param {{Tensor: Function}} ort el espacio de nombres de onnxruntime-web (se usa como `new ort.Tensor('float32', data, dims)`)
-   */
-  setSession(session, ort) {
-    if (!session || typeof session.run !== 'function' || !ort || typeof ort.Tensor !== 'function') {
-      throw new TypeError('VideoPose3DLifter.setSession: an InferenceSession and the ort namespace are required');
-    }
-    this.session = session;
-    this.ort = ort;
-    this.ready = true;
-  }
-
-  /**
-   * Corre el modelo sobre la ventana guardada (agregando antes `frame` si viene).
-   * @param {object} [frame] PoseFrame para agregar antes de correr
-   * @returns {Promise<Array<{x:number, y:number, z:number, v:number}>|null>} 17 articulaciones H36M, metros,
-   *   ejes de MediaPipe, pelvis en el origen, v = visibilidad del cuadro 2D más nuevo; null si no está listo o vacío
-   */
-  async liftAsync(frame) {
-    if (frame) this.push(frame);
-    if (!this.ready || !this._count) return null;
-    const rf = this.receptiveField, s = this.session;
-    const input = new this.ort.Tensor('float32', this.inputData(), [1, rf, 17, 2]);
-    const results = await s.run({ [s.inputNames[0]]: input });
-    const name = s.outputNames && s.outputNames[0];
-    const tensor = (name && results[name]) || Object.values(results)[0];
-    const data = tensor && tensor.data;
-    if (!data || data.length < 51) return null;
-    const o = data.length - 51; // el cuadro más nuevo si el modelo devolvió varios
-    const pts = new Array(17);
-    for (let j = 0; j < 17; j++) {
-      pts[j] = {
-        x: data[o + 3 * j] - data[o], y: data[o + 3 * j + 1] - data[o + 1], z: data[o + 3 * j + 2] - data[o + 2],
-        v: this._vis ? this._vis[j] : 1,
-      };
-    }
-    this._last = pts;
-    return pts;
-  }
-
-  /**
-   * Fachada sincrónica con la misma firma que el elevador 'mediapipe': agrega `frame`, parte una
-   * inferencia si no hay otra corriendo y devuelve el último resultado terminado (null hasta el primero).
-   * @param {object} frame PoseFrame
-   * @returns {Array<{x:number, y:number, z:number, v:number}>|null}
-   */
-  lift(frame) {
-    this.push(frame);
-    if (this.ready && !this._busy) {
-      this._busy = true;
-      this.liftAsync()
-        .then((p) => { if (p) this._last = p; this.error = null; }, (e) => { this.error = e; })
-        .finally(() => { this._busy = false; });
-    }
-    return this._last;
-  }
-}
-
-return { SKELETON_CONFIG, VECTOR_ESTILO, ZONAS, zonaDeAviso, completarLadoOculto, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, makeCoverProjection, drawSkeleton2D, View3D, createLifter, VideoPose3DLifter };
+return { SKELETON_CONFIG, ZONAS, zonaDeAviso, completarLadoOculto, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, H36M_PARENTS, H_SIDE, TWO_PI, visOf, HI };
 })();
 // ---- sonido.mjs ----
 __mods["sonido"] = (() => {
@@ -4364,63 +3365,6 @@ const Sensors = {
 
 return { Sensors };
 })();
-// ---- norms.mjs ----
-__mods["norms"] = (() => {
-// FitGram v0 — baremos y clasificación para edades de 18 a 30 años (ampliado desde 18–21 con fitgram-v1 de José).
-// Push-ups: CSEP/ACSM · Squats: ACE (Mackenzie 2005) · Plank: Strand et al. (2014).
-// Cada tabla vale solo con su propio protocolo (ver NORMS[test].protocol).
-//
-// Las tablas están en nucleo/src/baremos.json y la clasificación en nucleo/src/baremos.rs
-// (núcleo en Rust). ⚖️ Cambiar una tabla o el rango de edad lo decide el equipo de
-// ciencias del deporte, no el código.
-
-const { llamar } = __mods["nucleo"];
-
-function deepFreeze(o) {
-  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
-    Object.freeze(o);
-    for (const v of Object.values(o)) deepFreeze(v);
-  }
-  return o;
-}
-
-const DATOS = llamar('baremos.datos');
-
-/**
- * Datos de baremos congelados, notas de protocolo, advertencias y fuentes.
- * `mins` = puntaje mínimo de cada categoría desde la segunda en adelante (la categoría 0 parte en 0).
- * @type {Readonly<Record<'pushup'|'squat'|'plank'|'pullup'|'dip', object>>}
- */
-const NORMS = deepFreeze(DATOS.NORMS);
-
-/** Edades que cubren los baremos: 18 a 30 (José, fitgram-v1, 26-nov-2026). */
-const AGE_RANGE = Object.freeze(DATOS.AGE_RANGE);
-
-const b = (f) => (...args) => llamar(`baremos.${f}`, ...args.map((a) => a ?? null));
-
-/** True si los baremos cubren esa edad. Única fuente de verdad del rango. */
-const coversAge = b('coversAge');
-/** Banda CSEP/ACSM: 18–19 → '15–19', 20–29 → '20–29', 30 → '30–39'; null fuera de rango. */
-const ageBandPushups = b('ageBandPushups');
-/** Banda ACE de sentadillas: 18–25 → '18–25', 26–30 → '26–35'. */
-const ageBandSquats = b('ageBandSquats');
-/** Flexiones (máximo consecutivo, CSEP; hombres en punta de pies, mujeres de rodillas). @param {{age, sex, reps}} p */
-const classifyPushups = b('classifyPushups');
-/** Sentadillas sin carga (ACE). Todo resultado lleva 'questionable_source'. @param {{age, sex, reps}} p */
-const classifySquats = b('classifySquats');
-/** Percentil de un tiempo de plancha por interpolación entre deciles: {percentile, extrapolated}. */
-const plankPercentile = b('plankPercentile');
-/** Plancha en antebrazos (Strand et al. 2014). @param {{age, sex, seconds}} p */
-const classifyPlank = b('classifyPlank');
-/** Dominadas: China 2014 / USMC / Thomas 2020. @param {{age, sex, reps}} p */
-const classifyPullups = b('classifyPullups');
-/** Fondos en paralelas: Thomas 2020 (hombres); mujeres sin baremo. @param {{age, sex, reps}} p */
-const classifyDips = b('classifyDips');
-/** Índice FitGram exploratorio: promedio de las posiciones disponibles (0–100). */
-const fitnessProfile = (partes = {}) => llamar('baremos.fitnessProfile', partes ?? {});
-
-return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
-})();
 // ---- dominio/nube.mjs ----
 __mods["dominio/nube"] = (() => {
 /* ====================================================================
@@ -4610,6 +3554,63 @@ function crearEstado(almacen, pruebas) {
 
 return { crearEstado, CLAVES, AJUSTES_DE_FABRICA };
 })();
+// ---- norms.mjs ----
+__mods["norms"] = (() => {
+// FitGram v0 — baremos y clasificación para edades de 18 a 30 años (ampliado desde 18–21 con fitgram-v1 de José).
+// Push-ups: CSEP/ACSM · Squats: ACE (Mackenzie 2005) · Plank: Strand et al. (2014).
+// Cada tabla vale solo con su propio protocolo (ver NORMS[test].protocol).
+//
+// Las tablas están en nucleo/src/baremos.json y la clasificación en nucleo/src/baremos.rs
+// (núcleo en Rust). ⚖️ Cambiar una tabla o el rango de edad lo decide el equipo de
+// ciencias del deporte, no el código.
+
+const { llamar } = __mods["nucleo"];
+
+function deepFreeze(o) {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  }
+  return o;
+}
+
+const DATOS = llamar('baremos.datos');
+
+/**
+ * Datos de baremos congelados, notas de protocolo, advertencias y fuentes.
+ * `mins` = puntaje mínimo de cada categoría desde la segunda en adelante (la categoría 0 parte en 0).
+ * @type {Readonly<Record<'pushup'|'squat'|'plank'|'pullup'|'dip', object>>}
+ */
+const NORMS = deepFreeze(DATOS.NORMS);
+
+/** Edades que cubren los baremos: 18 a 30 (José, fitgram-v1, 26-nov-2026). */
+const AGE_RANGE = Object.freeze(DATOS.AGE_RANGE);
+
+const b = (f) => (...args) => llamar(`baremos.${f}`, ...args.map((a) => a ?? null));
+
+/** True si los baremos cubren esa edad. Única fuente de verdad del rango. */
+const coversAge = b('coversAge');
+/** Banda CSEP/ACSM: 18–19 → '15–19', 20–29 → '20–29', 30 → '30–39'; null fuera de rango. */
+const ageBandPushups = b('ageBandPushups');
+/** Banda ACE de sentadillas: 18–25 → '18–25', 26–30 → '26–35'. */
+const ageBandSquats = b('ageBandSquats');
+/** Flexiones (máximo consecutivo, CSEP; hombres en punta de pies, mujeres de rodillas). @param {{age, sex, reps}} p */
+const classifyPushups = b('classifyPushups');
+/** Sentadillas sin carga (ACE). Todo resultado lleva 'questionable_source'. @param {{age, sex, reps}} p */
+const classifySquats = b('classifySquats');
+/** Percentil de un tiempo de plancha por interpolación entre deciles: {percentile, extrapolated}. */
+const plankPercentile = b('plankPercentile');
+/** Plancha en antebrazos (Strand et al. 2014). @param {{age, sex, seconds}} p */
+const classifyPlank = b('classifyPlank');
+/** Dominadas: China 2014 / USMC / Thomas 2020. @param {{age, sex, reps}} p */
+const classifyPullups = b('classifyPullups');
+/** Fondos en paralelas: Thomas 2020 (hombres); mujeres sin baremo. @param {{age, sex, reps}} p */
+const classifyDips = b('classifyDips');
+/** Índice FitGram exploratorio: promedio de las posiciones disponibles (0–100). */
+const fitnessProfile = (partes = {}) => llamar('baremos.fitnessProfile', partes ?? {});
+
+return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPushups, classifyPullups, classifyDips, classifySquats, plankPercentile, classifyPlank, fitnessProfile };
+})();
 // ---- dominio/clasificacion.mjs ----
 __mods["dominio/clasificacion"] = (() => {
 /* ====================================================================
@@ -4745,6 +3746,48 @@ const Cuenta = crearCuenta(almacen, crearCliente);
 const classify = (test, value, profile = S.profile) => clasificar(test, value, profile);
 
 return { almacen, Est, S, Cuenta, classify };
+})();
+// ---- ui/ajustes.mjs ----
+__mods["ui/ajustes"] = (() => {
+/* ====================================================================
+   FitGram — hoja de ajustes y el modelo de pose que se usa de verdad.
+   ==================================================================== */
+
+const { esTelefono } = __mods["camara"];
+const { Engine } = __mods["motor"];
+const { Est, S } = __mods["ui/contexto"];
+const { $ } = __mods["utiles"];
+
+/** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
+function modeloEfectivo() {
+  const m = S.settings.model;
+  return m === 'lite' || m === 'full' ? m : esTelefono() || S.settings.autoLento ? 'lite' : 'full';
+}
+
+function renderSettings() {
+  $('set-voice').checked = !!S.settings.voice;
+  $('set-angles').checked = !!S.settings.angles;
+  $('set-calidad').checked = !!S.settings.calidad;
+  $('set-grabar').checked = !!S.settings.grabarVideo;
+  $('set-juego').checked = S.settings.mostrarJuego !== false;
+  $('set-silueta').checked = S.settings.silueta !== false;
+  $('set-tilt').checked = !!S.settings.tiltCorrection;
+  $('set-stand').checked = !!S.stand;
+  $('set-valid').checked = !!S.settings.valid;
+  $('btn-open-valid').hidden = !S.settings.valid;
+  const box = $('model-pills');
+  box.innerHTML = '';
+  for (const [k, l] of [['auto', esTelefono() || S.settings.autoLento ? 'Automático (rápido)' : 'Automático (preciso)'], ['full', 'Preciso'], ['lite', 'Rápido']]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pill'; b.textContent = l;
+    b.setAttribute('aria-pressed', String(S.settings.model === k));
+    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; Est.guardar(); renderSettings(); });   // elegir de nuevo vuelve a medir
+    box.appendChild(b);
+  }
+  $('engine-info').textContent = Engine.info();
+}
+
+return { modeloEfectivo, renderSettings };
 })();
 // ---- ui/demo.mjs ----
 __mods["ui/demo"] = (() => {
@@ -5404,6 +4447,211 @@ function queFalta(jn, test, variant = 'toes') {
 }
 
 return { EX_CONFIG, createAnalyzer, huellaDe, normalizarCodigo, codigoDeConteo, vistaDeFrente, queFalta };
+})();
+// ---- infra/lifter.mjs ----
+__mods["infra/lifter"] = (() => {
+// FitGram — «elevador» 2D→3D: puntos de mundo de MediaPipe hoy, VideoPose3D (ONNX) en la fase 2.
+
+const { SKELETON_CONFIG, H36M, COCO17_FROM_BLAZEPOSE, blazeposeToH36M, normalizeScreenCoordinates } = __mods["skeleton"];
+
+// ───────────────────────────── Elevadores 2D → 3D ─────────────────────────────
+
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+/**
+ * Crea un elevador 2D→3D. Los dos tipos comparten una interfaz:
+ * `{ kind, ready, push(frame), lift(frame) → points | null, liftAsync(frame?) → Promise<points | null>, reset() }`
+ * donde points = 17 articulaciones Human3.6M `{x, y, z, v}` en metros, ejes de MediaPipe (x a la derecha,
+ * y HACIA ABAJO, z profundidad), origen en la pelvis (= centro de caderas), listas para View3D#setPose.
+ * - 'mediapipe' (v0): `lift(frame)` = blazeposeToH36M(frame.world); null si falta frame.world.
+ *   Sin estado, siempre listo.
+ * - 'videopose3d' (fase 2): un {@link VideoPose3DLifter} (opts como su constructor); devuelve null
+ *   hasta que se fija una sesión ONNX con setSession(). Los pesos son CC BY-NC 4.0 (no comercial).
+ * @param {'mediapipe'|'videopose3d'} [kind='mediapipe']
+ * @param {object} [opts] opciones de VideoPose3DLifter
+ * @returns {{kind:string, ready:boolean, push:Function, lift:Function, liftAsync:Function, reset:Function}}
+ */
+function createLifter(kind = 'mediapipe', opts = {}) {
+  if (kind === 'videopose3d') return new VideoPose3DLifter(opts);
+  if (kind !== 'mediapipe') throw new RangeError(`createLifter: unknown kind "${kind}"`);
+  const lift = (frame) => (frame && Array.isArray(frame.world) && frame.world.length ? blazeposeToH36M(frame.world) : null);
+  let last = null;
+  return {
+    kind: 'mediapipe',
+    ready: true,
+    push(frame) { last = frame || null; },
+    lift,
+    async liftAsync(frame) { return lift(frame || last); },
+    reset() { last = null; },
+  };
+}
+
+/**
+ * Elevador de la fase 2: VideoPose3D (Pavllo et al., CVPR 2019 — convoluciones temporales dilatadas sobre
+ * puntos 2D) exportado a ONNX con `tools/export_videopose3d_onnx.py` y corrido con onnxruntime-web.
+ * Entrada: puntos COCO-17 (tomados de `lm` de BlazePose) de los últimos `receptiveField` cuadros,
+ * normalizados como en VideoPose3D (normalizeScreenCoordinates sobre una imagen nominal de refHeight·aspect ×
+ * refHeight; el resultado no depende de refHeight). Entrada/salida del modelo: `[1, RF, 17, 2]` → `[1, 1, 17, 3]`.
+ * Salida: 17 articulaciones H36M en el espacio de cámara de VideoPose3D (metros, relativas a la raíz, x a la
+ * derecha, y hacia abajo, z adelante — los mismos ejes y orientación que world de MediaPipe), centradas en la raíz.
+ *
+ * LICENCIA Y VALIDEZ: los pesos preentrenados (`pretrained_h36m_detectron_coco.bin`) son
+ * CC BY-NC 4.0 — solo uso no comercial. Se entrenaron con Human3.6M (acciones cotidianas de pie,
+ * 4 cámaras fijas, 50 fps) y nunca han visto flexiones, planchas ni otros ejercicios en el suelo: la fase 2
+ * tiene que ajustar y/o validar el modelo con videos de FitGram antes de que algún resultado dependa de él.
+ *
+ * Tiempos: el modelo de referencia (simétrico) predice el cuadro del CENTRO de su ventana. Con
+ * `window: 'causal'` (por defecto; exacto para un modelo entrenado con causal=True) la ventana son los
+ * últimos RF cuadros, así un modelo simétrico se atrasa (RF−1)/2 cuadros (4 s a 30 fps con RF 243).
+ * `window: 'edge'` centra el cuadro más nuevo y lo repite en la mitad futura (el relleno de borde de
+ * VideoPose3D al final de una secuencia): sin atraso, algo menos preciso. No se hace aquí: el aumento por
+ * volteo de VideoPose3D al predecir, ni llevar la entrada de 30 fps a los 50 fps del entrenamiento.
+ */
+class VideoPose3DLifter {
+  /**
+   * @param {{receptiveField?: 243|81|27, refHeight?: number, window?: 'causal'|'edge'}} [opts]
+   */
+  constructor(opts = {}) {
+    const d = SKELETON_CONFIG.lifter;
+    const rf = opts.receptiveField ?? d.receptiveField;
+    if (![27, 81, 243].includes(rf)) throw new RangeError('VideoPose3DLifter: receptiveField must be 27, 81 or 243');
+    /** @type {'videopose3d'} */ this.kind = 'videopose3d';
+    /** Cuadros de contexto 2D por predicción (3^bloques). @type {number} */ this.receptiveField = rf;
+    /** Alto nominal del cuadro (px) para pasar de píxeles a normalizado. @type {number} */
+    this.refHeight = opts.refHeight ?? d.refHeight;
+    /** Alineación de la ventana, ver la descripción de la clase. @type {'causal'|'edge'} */
+    this.window = opts.window === 'edge' ? 'edge' : 'causal';
+    /** Verdadero una vez que se llamó setSession(). @type {boolean} */ this.ready = false;
+    /** InferenceSession de onnxruntime-web (null hasta fijarla). */ this.session = null;
+    /** Espacio de nombres de onnxruntime-web (null hasta fijarlo). */ this.ort = null;
+    /** Último error de inferencia de lift() (null si no hay). */ this.error = null;
+    this._buf = new Float32Array(rf * 34); // búfer en anillo: COCO-17 normalizado (x, y) por cuadro
+    this._head = 0;  // próxima casilla a escribir
+    this._count = 0; // cuadros guardados (≤ rf)
+    this._vis = null; // visibilidades H36M del cuadro más nuevo
+    this._last = null;
+    this._lastPushT = NaN;
+    this._busy = false;
+  }
+
+  /** Cuadros guardados ahora (≤ receptiveField). @type {number} */
+  get length() {
+    return this._count;
+  }
+
+  /** Borra los cuadros guardados y el último resultado (clip o sesión nueva). */
+  reset() {
+    this._head = 0; this._count = 0; this._vis = null; this._last = null; this._lastPushT = NaN;
+  }
+
+  /**
+   * Agrega un cuadro al búfer en anillo. Se ignoran: cuadros sin 33 puntos y un cuadro con el mismo `t`
+   * que el anterior (así llamar lift() dos veces para un cuadro no hace daño). Una coordenada no finita
+   * repite el valor del cuadro anterior (0 en el primero).
+   * @param {{t?: number, lm: Array<{x:number, y:number, visibility?:number}>, aspect: number}} frame PoseFrame
+   * @returns {boolean} true si el cuadro se agregó
+   */
+  push(frame) {
+    const lm = frame && frame.lm;
+    if (!Array.isArray(lm) || lm.length < 33) return false;
+    if (Number.isFinite(frame.t) && frame.t === this._lastPushT) return false;
+    this._lastPushT = frame.t;
+    const aspect = Number.isFinite(frame.aspect) && frame.aspect > 0 ? frame.aspect : 1;
+    const h = this.refHeight, w = h * aspect;
+    const px = COCO17_FROM_BLAZEPOSE.map((i) => (lm[i] ? [lm[i].x * w, lm[i].y * h] : [NaN, NaN]));
+    const xy = normalizeScreenCoordinates(px, w, h);
+    const rf = this.receptiveField, o = this._head * 34, prev = ((this._head + rf - 1) % rf) * 34;
+    for (let k = 0; k < 34; k++) {
+      const v = xy[k >> 1][k & 1];
+      this._buf[o + k] = Number.isFinite(v) ? v : (this._count ? this._buf[prev + k] : 0);
+    }
+    this._head = (this._head + 1) % rf;
+    this._count = Math.min(this._count + 1, rf);
+    this._vis = blazeposeToH36M(lm).map((p) => p.v);
+    return true;
+  }
+
+  /**
+   * La entrada del modelo para los cuadros guardados, del más viejo al más nuevo: Float32Array(RF × 17 × 2).
+   * 'causal': los últimos RF cuadros, rellenados a la izquierda repitiendo el más viejo mientras haya menos.
+   * 'edge': los últimos (RF+1)/2 cuadros (rellenados igual), luego (RF−1)/2 copias del más nuevo.
+   * @returns {Float32Array|null} null si no se ha agregado ningún cuadro
+   */
+  inputData() {
+    const rf = this.receptiveField, n = this._count;
+    if (!n) return null;
+    const out = new Float32Array(rf * 34);
+    const past = this.window === 'edge' ? (rf + 1) / 2 : rf; // casillas de la ventana hasta el cuadro más nuevo
+    const oldest = (this._head - n + rf) % rf;
+    for (let k = 0; k < rf; k++) {
+      const idx = clamp(k + n - past, 0, n - 1); // cuadro guardado para la casilla k (con relleno de borde a ambos lados)
+      const slot = ((oldest + idx) % rf) * 34;
+      out.set(this._buf.subarray(slot, slot + 34), k * 34);
+    }
+    return out;
+  }
+
+  /**
+   * Fija la sesión ONNX, p. ej. `lifter.setSession(await ort.InferenceSession.create(url), ort)`.
+   * @param {{inputNames: string[], outputNames?: string[], run: Function}} session onnxruntime-web InferenceSession
+   * @param {{Tensor: Function}} ort el espacio de nombres de onnxruntime-web (se usa como `new ort.Tensor('float32', data, dims)`)
+   */
+  setSession(session, ort) {
+    if (!session || typeof session.run !== 'function' || !ort || typeof ort.Tensor !== 'function') {
+      throw new TypeError('VideoPose3DLifter.setSession: an InferenceSession and the ort namespace are required');
+    }
+    this.session = session;
+    this.ort = ort;
+    this.ready = true;
+  }
+
+  /**
+   * Corre el modelo sobre la ventana guardada (agregando antes `frame` si viene).
+   * @param {object} [frame] PoseFrame para agregar antes de correr
+   * @returns {Promise<Array<{x:number, y:number, z:number, v:number}>|null>} 17 articulaciones H36M, metros,
+   *   ejes de MediaPipe, pelvis en el origen, v = visibilidad del cuadro 2D más nuevo; null si no está listo o vacío
+   */
+  async liftAsync(frame) {
+    if (frame) this.push(frame);
+    if (!this.ready || !this._count) return null;
+    const rf = this.receptiveField, s = this.session;
+    const input = new this.ort.Tensor('float32', this.inputData(), [1, rf, 17, 2]);
+    const results = await s.run({ [s.inputNames[0]]: input });
+    const name = s.outputNames && s.outputNames[0];
+    const tensor = (name && results[name]) || Object.values(results)[0];
+    const data = tensor && tensor.data;
+    if (!data || data.length < 51) return null;
+    const o = data.length - 51; // el cuadro más nuevo si el modelo devolvió varios
+    const pts = new Array(17);
+    for (let j = 0; j < 17; j++) {
+      pts[j] = {
+        x: data[o + 3 * j] - data[o], y: data[o + 3 * j + 1] - data[o + 1], z: data[o + 3 * j + 2] - data[o + 2],
+        v: this._vis ? this._vis[j] : 1,
+      };
+    }
+    this._last = pts;
+    return pts;
+  }
+
+  /**
+   * Fachada sincrónica con la misma firma que el elevador 'mediapipe': agrega `frame`, parte una
+   * inferencia si no hay otra corriendo y devuelve el último resultado terminado (null hasta el primero).
+   * @param {object} frame PoseFrame
+   * @returns {Array<{x:number, y:number, z:number, v:number}>|null}
+   */
+  lift(frame) {
+    this.push(frame);
+    if (this.ready && !this._busy) {
+      this._busy = true;
+      this.liftAsync()
+        .then((p) => { if (p) this._last = p; this.error = null; }, (e) => { this.error = e; })
+        .finally(() => { this._busy = false; });
+    }
+    return this._last;
+  }
+}
+
+return { createLifter, VideoPose3DLifter };
 })();
 // ---- recorrido.mjs ----
 __mods["recorrido"] = (() => {
@@ -6346,6 +5594,829 @@ function bindCuenta() {
 
 return { conectarCuenta, bindCuenta, pedirSync, cancelarSync };
 })();
+// ---- ui/esqueleto-2d.mjs ----
+__mods["ui/esqueleto-2d"] = (() => {
+// FitGram — el esqueleto dibujado sobre el video en vivo (canvas 2D). El modelo de pose está en skeleton.mjs.
+
+const { SKELETON_CONFIG, H36M, H_SIDE, visOf, blazeposeToH36M, TWO_PI, completarLadoOculto, HI } = __mods["skeleton"];
+
+// ───────────────────────────── Dibujo 2D sobre el video ─────────────────────────────
+
+/**
+ * Arma la función `project(nx, ny) → [px, py]` que necesita drawSkeleton2D para un video mostrado con
+ * CSS `object-fit: cover` (por defecto) o `'contain'` y `object-position: 50% 50%` dentro de una caja de
+ * `width × height` px de CSS. `mirror` = el elemento de video está volteado con `transform: scaleX(-1)`
+ * (vista de selfie). `scale` multiplica la salida (pasar devicePixelRatio cuando el contexto del canvas
+ * NO está ya escalado por él, junto con `opts.scale` de drawSkeleton2D).
+ * @param {{videoWidth:number, videoHeight:number, width:number, height:number, mirror?:boolean, fit?:'cover'|'contain', scale?:number}} p
+ * @returns {(nx:number, ny:number) => number[]}
+ */
+function makeCoverProjection({ videoWidth, videoHeight, width, height, mirror = false, fit = 'cover', scale = 1 }) {
+  const vw = videoWidth > 0 ? videoWidth : width, vh = videoHeight > 0 ? videoHeight : height;
+  const k = (fit === 'contain' ? Math.min : Math.max)(width / vw, height / vh);
+  const dw = vw * k, dh = vh * k, ox = (width - dw) / 2, oy = (height - dh) / 2;
+  return (nx, ny) => [(ox + (mirror ? 1 - nx : nx) * dw) * scale, (oy + ny * dh) * scale];
+}
+
+/** Junta los colores dados con los por defecto; acepta `axial` o su alias `axis`. */
+function resolveColors(c) {
+  const d = SKELETON_CONFIG.colors;
+  return { left: c?.left || d.left, right: c?.right || d.right, axial: c?.axial || c?.axis || d.axial };
+}
+
+// Casillas de dibujo: 0..16 = articulaciones H36M, luego 17 l_heel, 18 r_heel, 19 l_foot, 20 r_foot.
+const SK_NSLOT = 21;
+const SK_FOOT_BP = Object.freeze([29, 30, 31, 32]);
+const SK_SLOT = Object.freeze({ ...HI, nose: 9, l_heel: 17, r_heel: 18, l_foot: 19, r_foot: 20 });
+// Lado de cada casilla: 0 eje, 1 izquierda, 2 derecha.
+const SK_SLOT_SIDE = Uint8Array.from({ length: SK_NSLOT }, (_, i) =>
+  (i >= 17 ? (i % 2 ? 1 : 2) : H_SIDE[i] === 'left' ? 1 : H_SIDE[i] === 'right' ? 2 : 0));
+// Segmentos = 16 huesos H36M + triángulos de los pies (tobillo → talón → punta → tobillo).
+const SK_SEGS = Object.freeze([...H36M.bones, [6, 17], [17, 19], [19, 6], [3, 18], [18, 20], [20, 3]]);
+const SK_NSEG = SK_SEGS.length;
+// Definición de ángulos anatómicos (con prefijo l_/r_): [extremo A, vértice, extremo B].
+const SK_ANGLE_DEF = Object.freeze({
+  elbow: ['shoulder', 'elbow', 'wrist'], knee: ['hip', 'knee', 'ankle'], hip: ['shoulder', 'hip', 'knee'],
+  shoulder: ['hip', 'shoulder', 'elbow'], ankle: ['knee', 'ankle', 'foot'],
+});
+// Arreglos de trabajo (la geometría no pide memoria en cada cuadro).
+const SK_PX = new Float64Array(SK_NSLOT), SK_PY = new Float64Array(SK_NSLOT);
+const SK_PZ = new Float64Array(SK_NSLOT), SK_PV = new Float64Array(SK_NSLOT);
+const SK_ORDER2 = new Int16Array(SK_NSEG + SK_NSLOT), SK_DEPTH2 = new Float64Array(SK_NSEG + SK_NSLOT);
+
+/** Ordena los índices 0..n-1 por profundidad, primero el mayor (más lejano); ordenamiento por inserción estable. */
+function skSortFarFirst(order, depth, n) {
+  for (let i = 0; i < n; i++) order[i] = i;
+  for (let i = 1; i < n; i++) {
+    const k = order[i], d = depth[k];
+    let j = i - 1;
+    while (j >= 0 && depth[order[j]] < d) { order[j + 1] = order[j]; j--; }
+    order[j + 1] = k;
+  }
+}
+
+function skFinite2(i) {
+  return Number.isFinite(SK_PX[i]) && Number.isFinite(SK_PY[i]);
+}
+
+/** Resuelve un ángulo a casillas [a, vértice, b], o null. Articulación sin prefijo → el lado más visible. */
+function skAngleSlots(spec) {
+  const name = String(spec && spec.joint || '');
+  let side = name.startsWith('l_') ? 'l_' : name.startsWith('r_') ? 'r_' : '';
+  const def = SK_ANGLE_DEF[side ? name.slice(2) : name];
+  if (!def) return null;
+  if (!side) {
+    const vis = (p) => SK_PV[SK_SLOT[p + def[0]]] + SK_PV[SK_SLOT[p + def[1]]] + SK_PV[SK_SLOT[p + def[2]]];
+    side = vis('l_') >= vis('r_') ? 'l_' : 'r_';
+  }
+  const bw = Array.isArray(spec.between) ? spec.between : null;
+  const a = SK_SLOT[bw ? bw[0] : side + def[0]], v = SK_SLOT[side + def[1]], b = SK_SLOT[bw ? bw[1] : side + def[2]];
+  return a === undefined || b === undefined ? null : [a, v, b];
+}
+
+/**
+ * Dibuja el esqueleto Human3.6M (desde `frame.lm` con blazeposeToH36M) y ambos pies sobre un video.
+ * Los huesos son líneas de punta redonda con un borde oscuro fino (se leen sobre cualquier video), las
+ * articulaciones son puntos rellenos con un anillo claro, en colores izquierda/derecha/eje; se dibuja de
+ * lejos a cerca según `lm.z`. Las de visibilidad < `minVisibility` van tenues y punteadas. Nunca lanza
+ * error con datos parciales (se saltan los puntos que faltan o NaN). No borra el canvas salvo con `opts.clear`.
+ * @param {CanvasRenderingContext2D} ctx contexto del dibujo (px de CSS salvo que uses opts.scale)
+ * @param {{lm:Array<{x:number,y:number,z?:number,visibility?:number}>}} frame PoseFrame
+ * @param {object} [opts]
+ * @param {number} [opts.width] ancho del canvas para la proyección por defecto (por defecto ctx.canvas.width)
+ * @param {number} [opts.height] alto del canvas para la proyección por defecto
+ * @param {boolean} [opts.mirror] la proyección por defecto voltea x (vista de selfie)
+ * @param {(nx:number, ny:number) => number[]} [opts.project] imagen normalizada → px del canvas (ver makeCoverProjection)
+ * @param {string[]} [opts.highlight] articulaciones a destacar: nombres H36M, 'nose', 'l_heel', 'r_foot'…; 'knee' sin prefijo = ambos lados
+ * @param {Array<{joint:string, value?:number|null, between?:string[]}>} [opts.angles] arcos + etiquetas, p. ej.
+ *   `{ joint: 'l_elbow', value: 92 }`. joint ∈ {l_,r_,}{elbow,knee,hip,shoulder,ankle} (hip = hombro–cadera–rodilla;
+ *   sin prefijo = el lado más visible); `value` null → el ángulo 2D medido en pantalla; `between` cambia los extremos.
+ * @param {number} [opts.minVisibility=0.5]
+ * @param {{left?:string, right?:string, axial?:string}} [opts.colors]
+ * @param {number} [opts.scale=1] multiplica grosores, radios y tamaño de letra (p. ej. devicePixelRatio)
+ * @param {boolean} [opts.clear=false] primero clearRect(0, 0, width, height)
+ */
+function drawSkeleton2D(ctx, frame, opts = {}) {
+  if (!ctx || !frame || !Array.isArray(frame.lm) || frame.lm.length === 0) return;
+  const cfg = SKELETON_CONFIG.draw2D;
+  const width = opts.width ?? ctx.canvas?.width ?? 0, height = opts.height ?? ctx.canvas?.height ?? 0;
+  const mirror = !!opts.mirror;
+  const project = typeof opts.project === 'function' ? opts.project
+    : (nx, ny) => [(mirror ? 1 - nx : nx) * width, ny * height];
+  const minVis = opts.minVisibility ?? SKELETON_CONFIG.minVisibility;
+  const vector = opts.estilo === 'vector';
+  const col = vector ? VECTOR_ESTILO.colores : resolveColors(opts.colors);
+  const sideColor = [col.axial, col.left, col.right];
+  const s = opts.scale > 0 ? opts.scale : 1;
+  const lm = opts.completarOculto ? completarLadoOculto(frame.lm, minVis) : frame.lm;
+  const h = blazeposeToH36M(lm);
+  for (let i = 0; i < SK_NSLOT; i++) {
+    const p = i < 17 ? h[i] : lm[SK_FOOT_BP[i - 17]];
+    let x = NaN, y = NaN;
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      const q = project(p.x, p.y);
+      if (q) { x = q[0]; y = q[1]; }
+    }
+    const v = p ? (i < 17 ? p.v : visOf(p)) : 0;
+    SK_PX[i] = x; SK_PY[i] = y;
+    SK_PZ[i] = p && Number.isFinite(p.z) ? p.z : 0;
+    SK_PV[i] = Number.isFinite(v) ? v : 0;
+  }
+  // Casillas destacadas.
+  const hi = new Set();
+  for (const n of opts.highlight || []) {
+    if (SK_SLOT[n] !== undefined) hi.add(SK_SLOT[n]);
+    else if (SK_SLOT['l_' + n] !== undefined) { hi.add(SK_SLOT['l_' + n]); hi.add(SK_SLOT['r_' + n]); }
+  }
+  // Orden de profundidad: segmentos (z media) y articulaciones (z, un poco más cerca para tapar sus huesos).
+  for (let k = 0; k < SK_NSEG; k++) SK_DEPTH2[k] = (SK_PZ[SK_SEGS[k][0]] + SK_PZ[SK_SEGS[k][1]]) / 2;
+  for (let i = 0; i < SK_NSLOT; i++) SK_DEPTH2[SK_NSEG + i] = SK_PZ[i] - 1e-3;
+  skSortFarFirst(SK_ORDER2, SK_DEPTH2, SK_NSEG + SK_NSLOT);
+
+  ctx.save();
+  if (opts.clear && ctx.clearRect) ctx.clearRect(0, 0, width, height);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const dashes = typeof ctx.setLineDash === 'function';
+  let bw = cfg.boneWidth * s, ow = cfg.outlineWidth * s, jr = cfg.jointRadius * s, rw = cfg.ringWidth * s;
+  let halo = cfg.outlineColor, tronco = 0;
+  if (vector) {
+    // Vector: grosor proporcional al tronco (como la silueta guía), halo blanco y articulaciones blancas con aro de color.
+    tronco = skFinite2(0) && skFinite2(8) ? Math.hypot(SK_PX[0] - SK_PX[8], SK_PY[0] - SK_PY[8]) : 0;
+    bw = Math.max(4 * s, tronco * VECTOR_ESTILO.grosor); ow = Math.max(1.5, bw * 0.3);
+    jr = bw * 0.45; rw = Math.max(1.5, bw * 0.3); halo = VECTOR_ESTILO.halo;
+  }
+  const alerta = opts.alerta && opts.alerta.slots ? opts.alerta : null;
+  const enAlerta = (i) => !!alerta && alerta.slots.has(i);
+  for (let n = 0; n < SK_NSEG + SK_NSLOT; n++) {
+    const item = SK_ORDER2[n];
+    if (item < SK_NSEG) {
+      const [a, b] = SK_SEGS[item];
+      if (!skFinite2(a) || !skFinite2(b)) continue;
+      if (vector && (b === 9 || b === 10)) continue;          // la cabeza de Vector es un círculo (se dibuja al final)
+      const faded = Math.min(SK_PV[a], SK_PV[b]) < minVis;
+      const w = item >= 16 ? bw * cfg.footWidthFactor : bw;
+      const rojo = enAlerta(a) && enAlerta(b);
+      ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
+      if (dashes) ctx.setLineDash(faded ? [w * 0.9, w * 1.9] : []);
+      ctx.beginPath();
+      ctx.moveTo(SK_PX[a], SK_PY[a]);
+      ctx.lineTo(SK_PX[b], SK_PY[b]);
+      if (rojo) {                                              // resplandor rojo que late con el aviso
+        ctx.save(); ctx.globalAlpha *= 0.55 * alerta.fuerza; ctx.strokeStyle = VECTOR_ESTILO.alerta;
+        ctx.lineWidth = w * 3.4 + 2 * ow; ctx.stroke(); ctx.restore();
+      }
+      ctx.strokeStyle = halo;
+      ctx.lineWidth = w + 2 * ow;
+      ctx.stroke();
+      ctx.strokeStyle = rojo ? VECTOR_ESTILO.alerta : sideColor[SK_SLOT_SIDE[b]];
+      ctx.lineWidth = w;
+      ctx.stroke();
+    } else {
+      const i = item - SK_NSEG;
+      if (!skFinite2(i)) continue;
+      if (vector && (i === 9 || i === 10)) continue;
+      const x = SK_PX[i], y = SK_PY[i], faded = SK_PV[i] < minVis;
+      const color = enAlerta(i) ? VECTOR_ESTILO.alerta : sideColor[SK_SLOT_SIDE[i]];
+      const r = jr * (i >= 17 ? 0.7 : i === 7 ? 0.75 : 1) * (hi.has(i) ? 1.25 : 1);
+      if (dashes) ctx.setLineDash([]);
+      if (hi.has(i)) {
+        const R = r * cfg.highlightFactor + 2 * s;
+        ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
+        ctx.beginPath(); ctx.arc(x, y, R, 0, TWO_PI);
+        ctx.fillStyle = color; ctx.globalAlpha *= 0.3; ctx.fill();
+        ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
+        ctx.strokeStyle = cfg.outlineColor; ctx.lineWidth = rw + 2 * ow; ctx.stroke();
+        ctx.strokeStyle = cfg.ringColor; ctx.lineWidth = rw; ctx.stroke();
+      }
+      ctx.globalAlpha = faded ? cfg.fadedAlpha : 1;
+      if (!faded) {
+        // Vector: aro de color y centro blanco; estilo clásico: aro blanco y centro de color.
+        ctx.beginPath(); ctx.arc(x, y, r + rw + ow, 0, TWO_PI); ctx.fillStyle = halo; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, r + rw, 0, TWO_PI); ctx.fillStyle = vector ? color : cfg.ringColor; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, r, 0, TWO_PI); ctx.fillStyle = vector ? '#FFFFFF' : color; ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.arc(x, y, r, 0, TWO_PI); ctx.fillStyle = color; ctx.fill();
+        if (dashes) ctx.setLineDash([2 * s, 2 * s]);
+        ctx.strokeStyle = cfg.ringColor; ctx.lineWidth = rw; ctx.stroke();
+      }
+    }
+  }
+  if (dashes) ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  if (vector) skCabezaVector(ctx, tronco, bw, enAlerta(9) || enAlerta(10));
+  if (Array.isArray(opts.angles)) {
+    for (const spec of opts.angles) skDrawAngle(ctx, spec, cfg, s, width, height);
+  }
+  ctx.restore();
+}
+
+/* Estilo Vector (29-nov): el esqueleto en vivo con la cara de la mascota del pitch, igual que la silueta guía. */
+const VECTOR_ESTILO = Object.freeze({
+  colores: Object.freeze({ axial: '#222427', left: '#3D9EDB', right: '#E8633F' }),
+  halo: 'rgba(255,255,255,0.88)',
+  alerta: '#FF1F3D',          // rojo intenso: tiene que distinguirse del naranja del lado derecho
+  grosor: 0.085,     // grosor del hueso como fracción del largo del tronco (pelvis–tórax)
+  cabeza: 0.3,       // radio de la cabeza como fracción del tronco
+});
+
+/** Cabeza redonda de Vector: entre la nariz y la coronilla, con halo blanco. */
+function skCabezaVector(ctx, tronco, bw, rojo) {
+  const ok9 = skFinite2(9), ok10 = skFinite2(10);
+  if (!ok9 && !ok10) return;
+  const cx = ok9 && ok10 ? (SK_PX[9] + SK_PX[10]) / 2 : ok10 ? SK_PX[10] : SK_PX[9];
+  const cy = ok9 && ok10 ? (SK_PY[9] + SK_PY[10]) / 2 : ok10 ? SK_PY[10] : SK_PY[9];
+  const r = Math.max(bw * 1.4, tronco * VECTOR_ESTILO.cabeza * 0.75);
+  // cuello: del tórax al borde de la cabeza
+  if (skFinite2(8)) {
+    ctx.beginPath(); ctx.moveTo(SK_PX[8], SK_PY[8]); ctx.lineTo(cx, cy);
+    ctx.strokeStyle = VECTOR_ESTILO.halo; ctx.lineWidth = bw * 1.6; ctx.stroke();
+    ctx.strokeStyle = VECTOR_ESTILO.colores.axial; ctx.lineWidth = bw; ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, TWO_PI);
+  ctx.fillStyle = rojo ? VECTOR_ESTILO.alerta : VECTOR_ESTILO.colores.axial; ctx.fill();
+  ctx.strokeStyle = VECTOR_ESTILO.halo; ctx.lineWidth = Math.max(2, bw * 0.45); ctx.stroke();
+}
+
+
+
+/** Dibuja un arco de ángulo + la etiqueta "92°" (ver opts.angles de drawSkeleton2D). */
+function skDrawAngle(ctx, spec, cfg, s, width, height) {
+  const slots = skAngleSlots(spec);
+  if (!slots) return;
+  const [a, v, b] = slots;
+  if (!skFinite2(a) || !skFinite2(v) || !skFinite2(b)) return;
+  const vx = SK_PX[v], vy = SK_PY[v];
+  const ax = SK_PX[a] - vx, ay = SK_PY[a] - vy, bx = SK_PX[b] - vx, by = SK_PY[b] - vy;
+  const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+  if (la < 1 || lb < 1) return;
+  const ta = Math.atan2(ay, ax);
+  let d = Math.atan2(by, bx) - ta;
+  if (d > Math.PI) d -= TWO_PI; else if (d <= -Math.PI) d += TWO_PI;
+  const value = Number.isFinite(spec.value) ? spec.value : Math.abs(d) * 180 / Math.PI;
+  const r = Math.max(8 * s, Math.min(cfg.angleRadius * s, 0.6 * Math.min(la, lb)));
+  ctx.beginPath(); ctx.moveTo(vx, vy); ctx.arc(vx, vy, r, ta, ta + d, d < 0); ctx.closePath();
+  ctx.fillStyle = cfg.angleFill; ctx.fill();
+  ctx.beginPath(); ctx.arc(vx, vy, r, ta, ta + d, d < 0);
+  ctx.strokeStyle = cfg.outlineColor; ctx.lineWidth = 4 * s; ctx.stroke();
+  ctx.strokeStyle = cfg.labelColor; ctx.lineWidth = 2 * s; ctx.stroke();
+  // Dirección de la etiqueta: bisectriz exterior (lejos de ambos huesos); casi recto → lejos del tronco.
+  let ux = -(ax / la + bx / lb), uy = -(ay / la + by / lb), ul = Math.hypot(ux, uy);
+  if (ul < 0.25) {
+    ux = -ay / la; uy = ax / la; ul = 1;
+    const cx = skFinite2(7) ? SK_PX[7] : vx, cy = skFinite2(7) ? SK_PY[7] : vy;
+    if (ux * (vx - cx) + uy * (vy - cy) < 0) { ux = -ux; uy = -uy; }
+  }
+  ux /= ul; uy /= ul;
+  const px = Math.round(cfg.labelSize * s);
+  const text = `${Math.round(value)}°`;
+  ctx.font = cfg.labelFont.replace('{px}', String(px));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const tw = typeof ctx.measureText === 'function' ? (ctx.measureText(text)?.width || 0) : 0;
+  const dist = r + 4 * s + Math.max(tw / 2, px * 0.5) * Math.abs(ux) + px * 0.55 * Math.abs(uy);
+  let lx = vx + ux * dist, ly = vy + uy * dist;
+  if (width > 0) lx = Math.min(Math.max(lx, tw / 2 + 2), width - tw / 2 - 2);
+  if (height > 0) ly = Math.min(Math.max(ly, px / 2 + 2), height - px / 2 - 2);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = cfg.labelOutline; ctx.lineWidth = 3.5 * s; ctx.strokeText(text, lx, ly);
+  ctx.fillStyle = cfg.labelColor; ctx.fillText(text, lx, ly);
+}
+
+return { makeCoverProjection, resolveColors, skSortFarFirst, drawSkeleton2D, VECTOR_ESTILO };
+})();
+// ---- ui/vista-3d.mjs ----
+__mods["ui/vista-3d"] = (() => {
+// FitGram — visor 3D sin dependencias sobre un canvas 2D. El modelo de pose está en skeleton.mjs.
+
+const { SKELETON_CONFIG, H36M_PARENTS, H36M, H_SIDE, TWO_PI } = __mods["skeleton"];
+const { resolveColors, skSortFarFirst } = __mods["ui/esqueleto-2d"];
+
+// ───────────────────────────── Visor 3D ─────────────────────────────
+
+const V3_SHADES = 8; // niveles de sombra por profundidad guardados por color de lado
+const V3_SIDE = Uint8Array.from(H_SIDE, (s) => (s === 'left' ? 1 : s === 'right' ? 2 : 0));
+const V3_VIEWS = Object.freeze({
+  front: Object.freeze({ yaw: 0, pitch: 0.08 }),
+  side: Object.freeze({ yaw: Math.PI / 2, pitch: 0.08 }),
+  top: Object.freeze({ yaw: 0, pitch: 1.5 }),
+});
+
+/** Lee '#rgb', '#rrggbb(aa)' o 'rgb()/rgba()' como [r, g, b] (0..255), si no null. */
+function parseRGB(c) {
+  const s = typeof c === 'string' ? c.trim() : '';
+  let m = /^#([0-9a-f]{3})$/i.exec(s);
+  if (m) return [...m[1]].map((d) => parseInt(d + d, 16));
+  m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(s);
+  if (m) return [0, 2, 4].map((k) => parseInt(m[1].slice(k, k + 2), 16));
+  m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(s);
+  return m ? [+m[1], +m[2], +m[3]] : null;
+}
+
+/** Reloj siempre creciente en ms. */
+function nowMs() {
+  const p = globalThis.performance;
+  return p && typeof p.now === 'function' ? p.now() : Date.now();
+}
+
+/** Lleva un ángulo a [−π, π). */
+function wrapPi(a) {
+  const r = (a + Math.PI) % TWO_PI;
+  return (r < 0 ? r + TWO_PI : r) - Math.PI;
+}
+
+function clamp(x, lo, hi) {
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
+/**
+ * Visor 3D de las 17 articulaciones Human3.6M dibujado con la API 2D simple del canvas (sin WebGL, sin librerías).
+ * Los puntos de entrada son metros en la convención de MediaPipe (x a la derecha, y HACIA ABAJO, z profundidad,
+ * z menor = más cerca); por dentro pasan a un sistema con y hacia arriba (X = x, Y = −y, Z = −z).
+ * - Suelo: plano horizontal bajo el punto de apoyo más bajo — mín(tobillo más bajo − 8 cm, articulación más
+ *   baja − 3 cm) — suponiendo imagen-abajo = gravedad (teléfono derecho). La pose se muestra anclada al
+ *   suelo, así en una sentadilla baja el cuerpo en vez de subir el suelo.
+ * - Cámara en perspectiva que orbita el eje de la pelvis (con transición; altura = mitad de la caja del
+ *   cuerpo); su distancia se ajusta sola para que el cuerpo entero quepa. Vistas fijas con setView().
+ * - Dibuja una grilla de suelo suave que se desvanece con la distancia, una sombra vertical suave, y huesos y
+ *   articulaciones ordenados de lejos a cerca, más gruesos y claros cuanto más cerca; los de v < minVisibility tenues.
+ * - Interacción: arrastrar (mouse/dedo, con captura del puntero) orbita; doble toque/doble clic →
+ *   'front'. El constructor pone `touch-action: none` en el canvas (la página no se desplaza al arrastrar).
+ * - Mientras la cámara transita, se arrastra o gira sola, el visor se vuelve a dibujar con
+ *   requestAnimationFrame, así la app solo tiene que llamar render() después de setPose().
+ * El tamaño del canvas se da con CSS; resize() (llamado solo por un ResizeObserver si existe) lee su
+ * caja de CSS y devicePixelRatio. render() cuesta bastante menos de 1 ms de JS para 17 articulaciones.
+ */
+class View3D {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {object} [opts]
+   * @param {{left?:string, right?:string, axial?:string, axis?:string}} [opts.colors] colores de los miembros (`axis` = alias de `axial`)
+   * @param {string} [opts.background='#0E1318'] color CSS; 'transparent' o 'rgba(0,0,0,0)' deja ver lo de atrás
+   * @param {boolean} [opts.grid=true] grilla del suelo, foco de luz y sombra
+   * @param {boolean} [opts.autoRotate=false] giro lento tipo tornamesa cuando no se arrastra
+   * @param {number} [opts.minVisibility=0.5] articulaciones y huesos bajo esto se dibujan tenues
+   * @param {'front'|'side'|'top'} [opts.view='front'] vista inicial
+   */
+  constructor(canvas, opts = {}) {
+    const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!ctx) throw new TypeError('View3D: a canvas with a 2D context is required');
+    const cfg = SKELETON_CONFIG.view3D;
+    /** @type {HTMLCanvasElement} */ this.canvas = canvas;
+    /** @type {CanvasRenderingContext2D} */ this.ctx = ctx;
+    /** Opciones vigentes. */
+    this.opts = {
+      grid: opts.grid !== false, autoRotate: !!opts.autoRotate, background: opts.background ?? cfg.background,
+      minVisibility: opts.minVisibility ?? SKELETON_CONFIG.minVisibility,
+    };
+    this.setColors(opts.colors);
+    this._gridStyles = cfg.gridAlphas.map((a) => `rgba(${cfg.gridRGB},${a})`);
+    this._spotGrad = null;
+    // Pose en el sistema de dibujo (X a la derecha, Y arriba, Z hacia la cámara de frente) + visibilidad.
+    this._P = new Float64Array(51).fill(NaN);
+    this._V = new Float64Array(17);
+    this._hasPose = false;
+    this._fresh = true; // la próxima pose fija el objetivo y el ajuste de la cámara sin transición
+    // Arreglos de trabajo: coordenadas de pantalla y profundidad de articulaciones y sus sombras, grilla, orden.
+    this._sx = new Float64Array(17); this._sy = new Float64Array(17); this._sd = new Float64Array(17);
+    this._hx = new Float64Array(17); this._hy = new Float64Array(17);
+    const M = 2 * Math.round(cfg.gridHalf / cfg.gridStep) + 1;
+    this._gx = new Float64Array(M * M); this._gy = new Float64Array(M * M);
+    this._order = new Int16Array(33); this._depth = new Float64Array(33);
+    this._ps = new Float64Array(2);  // último resultado de la proyección (sx, sy)
+    this._cam = new Float64Array(12); // posición de la cámara, derecha, arriba, atrás (vectores unitarios)
+    // Estado de la cámara (actual + objetivo), todo con transición en render().
+    const v0 = V3_VIEWS[opts.view] || V3_VIEWS.front;
+    this._yaw = this._tyaw = v0.yaw;
+    this._pitch = this._tpitch = v0.pitch;
+    this._dist = this._need = 3.6;
+    this._cx = 0; this._cy = 0.85; this._cz = 0; this._floor = -0.95;
+    this._w = 0; this._h = 0; this._dpr = 1; this._f = 1;
+    this._lastT = NaN; this._lastRender = -Infinity; this._raf = 0;
+    this._drag = null; this._tap = null; this._destroyed = false;
+    const st = canvas.style;
+    if (st) {
+      st.touchAction = 'none'; st.userSelect = 'none'; st.webkitUserSelect = 'none';
+      st.webkitTapHighlightColor = 'transparent';
+    }
+    this._onDown = (e) => this._pointerDown(e);
+    this._onMove = (e) => this._pointerMove(e);
+    this._onUp = (e) => this._pointerUp(e);
+    if (typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('pointerdown', this._onDown);
+      canvas.addEventListener('pointermove', this._onMove);
+      canvas.addEventListener('pointerup', this._onUp);
+      canvas.addEventListener('pointercancel', this._onUp);
+    }
+    this._ro = null;
+    if (typeof globalThis.ResizeObserver === 'function') {
+      this._ro = new globalThis.ResizeObserver(() => { if (this.resize()) this.render(); });
+      this._ro.observe(canvas);
+    }
+    this.resize();
+  }
+
+  /**
+   * Cambia los colores de los miembros (`axis` se acepta como alias de `axial`). Los colores que no son
+   * hex/rgb() se usan tal cual, sin sombra por profundidad.
+   * @param {{left?:string, right?:string, axial?:string, axis?:string}} [colors]
+   */
+  setColors(colors) {
+    const c = resolveColors(colors), dark = SKELETON_CONFIG.view3D.depthDarken;
+    this._shade = [c.axial, c.left, c.right].map((css) => {
+      const rgb = parseRGB(css);
+      return Array.from({ length: V3_SHADES }, (_, k) => {
+        if (!rgb) return css;
+        const f = 1 - dark * k / (V3_SHADES - 1);
+        return `rgb(${Math.round(rgb[0] * f)},${Math.round(rgb[1] * f)},${Math.round(rgb[2] * f)})`;
+      });
+    });
+  }
+
+  /**
+   * Fija la pose que se muestra (los valores se copian). Después hay que llamar render().
+   * @param {Array<{x:number, y:number, z?:number, v?:number, visibility?:number}|number[]>|null} points17
+   *   17 articulaciones H36M en metros, convención de MediaPipe (x a la derecha, y HACIA ABAJO, z profundidad;
+   *   z menor = más cerca), relativas a la raíz o no; también acepta arreglos `[x, y, z]`. Las que faltan o NaN
+   *   se saltan; null borra.
+   */
+  setPose(points17) {
+    let n = 0;
+    for (let i = 0; i < 17; i++) {
+      const p = points17 ? points17[i] : null;
+      const arr = Array.isArray(p);
+      const x = p == null ? NaN : arr ? p[0] : p.x, y = p == null ? NaN : arr ? p[1] : p.y;
+      const z0 = p == null ? NaN : arr ? p[2] : p.z, z = Number.isFinite(z0) ? z0 : 0;
+      const ok = Number.isFinite(x) && Number.isFinite(y);
+      this._P[3 * i] = ok ? x : NaN; this._P[3 * i + 1] = ok ? -y : NaN; this._P[3 * i + 2] = ok ? -z : NaN;
+      const v = p && !arr ? (p.v ?? p.visibility ?? 1) : 1;
+      this._V[i] = Number.isFinite(v) ? v : 1;
+      if (ok) n++;
+    }
+    this._hasPose = n >= 2;
+    if (!this._hasPose) this._fresh = true;
+  }
+
+  /**
+   * Lleva la cámara a una vista fija con transición: 'front' = el punto de vista de la cámara del teléfono
+   * (sin espejo, un poco elevado para ver el suelo), 'side' = 90° a la derecha de la cámara, 'top' = desde
+   * arriba con el teléfono abajo de la pantalla. Los nombres desconocidos se ignoran.
+   * @param {'front'|'side'|'top'} name
+   * @param {{instant?: boolean}} [o] instant = saltar sin transición
+   */
+  setView(name, o = {}) {
+    const v = V3_VIEWS[name];
+    if (!v) return;
+    this._tyaw = this._yaw + wrapPi(v.yaw - this._yaw);
+    this._tpitch = v.pitch;
+    if (o.instant) { this._yaw = this._tyaw; this._pitch = this._tpitch; }
+    this._kick();
+  }
+
+  /**
+   * Foto de la cámara: yaw/pitch actuales (radianes), los ángulos hacia los que transita (goalYaw/goalPitch),
+   * distancia (m) y objetivo de la órbita (sistema de dibujo: y arriba, suelo en 0).
+   * @returns {{yaw:number, pitch:number, goalYaw:number, goalPitch:number, distance:number, target:number[]}}
+   */
+  get camera() {
+    return {
+      yaw: this._yaw, pitch: this._pitch, goalYaw: this._tyaw, goalPitch: this._tpitch,
+      distance: this._dist, target: [this._cx, this._cy, this._cz],
+    };
+  }
+
+  /**
+   * Vuelve a leer el tamaño CSS del canvas y devicePixelRatio (tope 3) y ajusta el búfer interno.
+   * Sin tamaño del DOM (p. ej. en las pruebas) usa canvas.width/height con razón 1.
+   * @returns {boolean} true si cambió el tamaño CSS o la razón de píxeles
+   */
+  resize() {
+    const c = this.canvas;
+    const dom = typeof c.clientWidth === 'number';
+    const w = dom ? c.clientWidth : (c.width || 0), h = dom ? c.clientHeight : (c.height || 0);
+    const dpr = dom ? Math.min(3, globalThis.devicePixelRatio || 1) : 1;
+    const changed = w !== this._w || h !== this._h || dpr !== this._dpr;
+    this._w = w; this._h = h; this._dpr = dpr;
+    if (dom && w > 0 && h > 0) {
+      const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+      if (c.width !== bw) c.width = bw;
+      if (c.height !== bh) c.height = bh;
+      // Un canvas sin tamaño CSS sigue sus atributos: se fija para no caer en un ciclo de redimensionar.
+      if (c.style && (c.clientWidth !== w || c.clientHeight !== h)) { c.style.width = `${w}px`; c.style.height = `${h}px`; }
+    }
+    return changed;
+  }
+
+  /** Quita oyentes y observadores y cancela los cuadros pendientes (el canvas queda como está). */
+  destroy() {
+    this._destroyed = true;
+    const c = this.canvas;
+    if (typeof c.removeEventListener === 'function') {
+      c.removeEventListener('pointerdown', this._onDown);
+      c.removeEventListener('pointermove', this._onMove);
+      c.removeEventListener('pointerup', this._onUp);
+      c.removeEventListener('pointercancel', this._onUp);
+    }
+    if (this._raf && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(this._raf);
+    this._raf = 0; this._drag = null;
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+  }
+
+  /** @private */
+  _pointerDown(e) {
+    if (this._drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    this._drag = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: nowMs(), moved: false };
+    try { this.canvas.setPointerCapture?.(e.pointerId); } catch { /* not capturable: drag still works inside */ }
+    if (e.cancelable !== false) e.preventDefault?.();
+  }
+
+  /** @private */
+  _pointerMove(e) {
+    const d = this._drag;
+    if (!d || e.pointerId !== d.id) return;
+    const cfg = SKELETON_CONFIG.view3D;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.x = e.clientX; d.y = e.clientY;
+    if (Math.hypot(d.x - d.x0, d.y - d.y0) > cfg.tapSlopPx) d.moved = true;
+    const k = cfg.dragPerSide / Math.max(100, Math.min(this._w, this._h) || 0);
+    this._yaw = this._tyaw = this._yaw - dx * k;
+    this._pitch = this._tpitch = clamp(this._pitch + dy * k, cfg.pitchMin, cfg.pitchMax);
+    this._kick();
+  }
+
+  /** @private pointerup / pointercancel; dos toques rápidos → setView('front'). */
+  _pointerUp(e) {
+    const d = this._drag;
+    if (!d || e.pointerId !== d.id) return;
+    this._drag = null;
+    try { this.canvas.releasePointerCapture?.(e.pointerId); } catch { /* already released */ }
+    const cfg = SKELETON_CONFIG.view3D, t = nowMs();
+    if (e.type !== 'pointerup' || d.moved || t - d.t0 > cfg.tapMaxMs) { this._tap = null; return; }
+    const p = this._tap;
+    if (p && t - p.t < cfg.doubleTapMs && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 3 * cfg.tapSlopPx) {
+      this._tap = null;
+      this.setView('front');
+    } else {
+      this._tap = { t, x: e.clientX, y: e.clientY };
+    }
+  }
+
+  /**
+   * Dibuja un cuadro: fondo, suelo (foco de luz + grilla que se desvanece + sombra) y el esqueleto.
+   * Mueve la cámara según el tiempo desde el dibujo anterior (tope 0,1 s) y se sigue dibujando en
+   * cuadros de animación mientras la cámara se mueve. Nunca lanza error con poses parciales.
+   */
+  render() {
+    if (this._destroyed) return;
+    if (!(this._w > 0 && this._h > 0)) {
+      this.resize();
+      if (!(this._w > 0 && this._h > 0)) return;
+    }
+    const t = nowMs();
+    const dt = Number.isFinite(this._lastT) ? clamp((t - this._lastT) / 1000, 0, 0.1) : 0;
+    this._lastT = t;
+    this._lastRender = t;
+    this._update(dt);
+    const ctx = this.ctx, bg = this.opts.background;
+    ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, this._w, this._h);
+    if (bg && bg !== 'transparent') { ctx.fillStyle = bg; ctx.fillRect(0, 0, this._w, this._h); }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (this.opts.grid) this._drawFloor(ctx);
+    if (this._hasPose) this._drawPose(ctx);
+    ctx.globalAlpha = 1;
+    if (this._animating()) this._kick();
+  }
+
+  /** @private Hace transitar ángulos, objetivo y distancia de ajuste; calcula el suelo y la base de la cámara. */
+  _update(dt) {
+    const cfg = SKELETON_CONFIG.view3D, P = this._P, C = this._cam;
+    const ease = (tau) => (dt > 0 ? 1 - Math.exp(-dt / tau) : 0);
+    if (!this._drag) {
+      if (this.opts.autoRotate) this._tyaw += cfg.autoRotateSpeed * dt;
+      this._yaw += wrapPi(this._tyaw - this._yaw) * ease(cfg.easeSeconds);
+      this._pitch += (this._tpitch - this._pitch) * ease(cfg.easeSeconds);
+      if (Math.abs(wrapPi(this._tyaw - this._yaw)) < 1e-4) this._yaw = this._tyaw;
+      if (Math.abs(this._tpitch - this._pitch) < 1e-4) this._pitch = this._tpitch;
+    }
+    const cy = Math.cos(this._yaw), sy = Math.sin(this._yaw), cp = Math.cos(this._pitch), sp = Math.sin(this._pitch);
+    C[3] = cy; C[4] = 0; C[5] = -sy;             // derecha (horizontal)
+    C[9] = sy * cp; C[10] = sp; C[11] = cy * cp; // atrás: objetivo → cámara
+    C[6] = C[10] * C[5] - C[11] * C[4];          // arriba = atrás × derecha
+    C[7] = C[11] * C[3] - C[9] * C[5];
+    C[8] = C[9] * C[4] - C[10] * C[3];
+    this._f = 0.5 * Math.min(this._w, this._h) / Math.tan(cfg.fovDeg * Math.PI / 360);
+    if (this._hasPose) {
+      let lowAll = Infinity, lowAnkle = Infinity;
+      for (let i = 0; i < 17; i++) {
+        const y = P[3 * i + 1];
+        if (y < lowAll) lowAll = y;
+        if ((i === 3 || i === 6) && y < lowAnkle) lowAnkle = y;
+      }
+      const fl = this._floor = Math.min(lowAnkle - cfg.ankleHeight, lowAll - cfg.floorClearance);
+      // Objetivo: X/Z de la pelvis (centroide si falta); altura = mitad de la caja anclada al suelo.
+      let tx = P[0], tz = P[2], top = 0, n = 0, mx = 0, mz = 0;
+      for (let i = 0; i < 17; i++) {
+        if (!Number.isFinite(P[3 * i])) continue;
+        mx += P[3 * i]; mz += P[3 * i + 2]; n++;
+        top = Math.max(top, P[3 * i + 1] - fl);
+      }
+      if (!Number.isFinite(tx)) { tx = mx / n; tz = mz / n; }
+      const k = this._fresh ? 1 : ease(cfg.followSeconds);
+      this._cx += (tx - this._cx) * k; this._cy += (top / 2 - this._cy) * k; this._cz += (tz - this._cz) * k;
+      // Ajuste: la menor distancia que deja cada articulación dentro de framing × media vista (y minDepth adelante).
+      const ex = (this._w / 2) / this._f * cfg.framing, ey = (this._h / 2) / this._f * cfg.framing;
+      let need = cfg.minDistance, rad = 0;
+      for (let i = 0; i < 17; i++) {
+        if (!Number.isFinite(P[3 * i])) continue;
+        const px = P[3 * i] - this._cx, py = P[3 * i + 1] - fl - this._cy, pz = P[3 * i + 2] - this._cz;
+        rad = Math.max(rad, Math.hypot(px, py, pz));
+        const a = Math.abs(px * C[3] + py * C[4] + pz * C[5]) / ex;
+        const b = Math.abs(px * C[6] + py * C[7] + pz * C[8]) / ey;
+        const d = Math.max(a, b, cfg.minDepth) + px * C[9] + py * C[10] + pz * C[11];
+        if (d > need) need = d;
+      }
+      this._need = need = Math.min(Math.max(need, cfg.radiusDistance * rad), cfg.maxDistance);
+      this._dist += (need - this._dist) * (this._fresh ? 1 : ease(need > this._dist ? cfg.easeSeconds : cfg.fitSeconds));
+      this._fresh = false;
+    }
+    C[0] = this._cx + this._dist * C[9];
+    C[1] = this._cy + this._dist * C[10];
+    C[2] = this._cz + this._dist * C[11];
+  }
+
+  /**
+   * @private Proyecta un punto de dibujo (Y medida desde el suelo) en this._ps (px de CSS).
+   * @returns {number} profundidad en metros, NaN si queda detrás del plano cercano (this._ps queda NaN)
+   */
+  _proj(X, Y, Z) {
+    const C = this._cam, ps = this._ps;
+    const qx = X - C[0], qy = Y - C[1], qz = Z - C[2];
+    const depth = -(qx * C[9] + qy * C[10] + qz * C[11]);
+    if (!(depth > SKELETON_CONFIG.view3D.near)) { ps[0] = NaN; ps[1] = NaN; return NaN; }
+    const k = this._f / depth;
+    ps[0] = this._w / 2 + (qx * C[3] + qy * C[4] + qz * C[5]) * k;
+    ps[1] = this._h / 2 - (qx * C[6] + qy * C[7] + qz * C[8]) * k;
+    return depth;
+  }
+
+  /** @private Foco de luz y grilla circular (que se desvanece con la distancia) en el plano del suelo Y = 0. */
+  _drawFloor(ctx) {
+    const cfg = SKELETON_CONFIG.view3D, C = this._cam, ps = this._ps, R = cfg.gridHalf;
+    const cx = this._cx, cz = this._cz;
+    if (typeof ctx.createRadialGradient === 'function') {
+      if (!this._spotGrad) {
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        g.addColorStop(0, `rgba(${cfg.gridRGB},${cfg.spotAlpha})`);
+        g.addColorStop(1, `rgba(${cfg.gridRGB},0)`);
+        this._spotGrad = g;
+      }
+      // Sin roll de cámara → el disco proyectado es casi una elipse alineada con los ejes.
+      const r = 0.8 * R, hl = Math.hypot(C[9], C[11]) || 1, bx = r * C[9] / hl, bz = r * C[11] / hl;
+      this._proj(cx - r * C[3], 0, cz - r * C[5]); const xL = ps[0];
+      this._proj(cx + r * C[3], 0, cz + r * C[5]); const xR = ps[0];
+      this._proj(cx + bx, 0, cz + bz); const yN = ps[1];
+      this._proj(cx - bx, 0, cz - bz); const yF = ps[1];
+      const rx = Math.abs(xR - xL) / 2, ry = Math.abs(yN - yF) / 2;
+      if (rx > 1 && ry > 0.5) {
+        ctx.save();
+        ctx.translate((xL + xR) / 2, (yN + yF) / 2);
+        ctx.scale(rx, ry);
+        ctx.beginPath(); ctx.arc(0, 0, 1, 0, TWO_PI);
+        ctx.fillStyle = this._spotGrad; ctx.fill();
+        ctx.restore();
+      }
+    }
+    const step = cfg.gridStep, N = Math.round(R / step), M = 2 * N + 1, gx = this._gx, gy = this._gy;
+    const ox = Math.round(cx / step) * step, oz = Math.round(cz / step) * step;
+    for (let i = 0; i < M; i++) {
+      for (let j = 0; j < M; j++) {
+        this._proj(ox + (i - N) * step, 0, oz + (j - N) * step);
+        gx[i * M + j] = ps[0]; gy[i * M + j] = ps[1];
+      }
+    }
+    const nb = this._gridStyles.length, half = step / 2;
+    ctx.lineWidth = 1;
+    for (let b = 0; b < nb; b++) { // un trazo por anillo de desvanecido
+      ctx.beginPath();
+      let any = false;
+      for (let i = 0; i < M; i++) {
+        for (let j = 0; j < M; j++) {
+          const k = i * M + j;
+          if (gx[k] !== gx[k]) continue; // NaN: detrás de la cámara
+          const x0 = ox + (i - N) * step - cx, z0 = oz + (j - N) * step - cz;
+          if (i + 1 < M && gx[k + M] === gx[k + M] && Math.floor(Math.hypot(x0 + half, z0) / R * nb) === b) {
+            ctx.moveTo(gx[k], gy[k]); ctx.lineTo(gx[k + M], gy[k + M]); any = true;
+          }
+          if (j + 1 < M && gx[k + 1] === gx[k + 1] && Math.floor(Math.hypot(x0, z0 + half) / R * nb) === b) {
+            ctx.moveTo(gx[k], gy[k]); ctx.lineTo(gx[k + 1], gy[k + 1]); any = true;
+          }
+        }
+      }
+      if (any) { ctx.strokeStyle = this._gridStyles[b]; ctx.stroke(); }
+    }
+  }
+
+  /** @private Sombra suave, luego huesos, articulaciones y cabeza ordenados de lejos a cerca. */
+  _drawPose(ctx) {
+    const cfg = SKELETON_CONFIG.view3D, P = this._P, V = this._V, fl = this._floor, f = this._f, ps = this._ps;
+    const sx = this._sx, sy = this._sy, sd = this._sd, hx = this._hx, hy = this._hy;
+    const order = this._order, depth = this._depth, minVis = this.opts.minVisibility;
+    let dmin = Infinity, dmax = -Infinity;
+    for (let i = 0; i < 17; i++) {
+      const X = P[3 * i], Z = P[3 * i + 2];
+      const d = sd[i] = this._proj(X, P[3 * i + 1] - fl, Z);
+      sx[i] = ps[0]; sy[i] = ps[1];
+      if (d < dmin) dmin = d;
+      if (d > dmax) dmax = d;
+      this._proj(X, 0, Z); hx[i] = ps[0]; hy[i] = ps[1];
+    }
+    if (!(dmax >= dmin)) return;
+    const span = dmax - dmin > 1e-6 ? dmax - dmin : 1;
+    const boneW = (d) => clamp(2 * cfg.boneRadius * f / d, cfg.minPx, cfg.maxPx);
+    if (this.opts.grid) { // sombra: huesos bajados en vertical al suelo, dos pasadas suaves
+      ctx.beginPath();
+      let any = false;
+      for (let i = 1; i < 17; i++) {
+        const a = H36M_PARENTS[i];
+        if (i !== 10 && hx[a] === hx[a] && hx[i] === hx[i]) { ctx.moveTo(hx[a], hy[a]); ctx.lineTo(hx[i], hy[i]); any = true; }
+      }
+      if (any) {
+        const w = 1.5 * boneW(this._dist);
+        ctx.strokeStyle = '#000';
+        ctx.globalAlpha = 0.45 * cfg.shadowAlpha; ctx.lineWidth = 2.4 * w; ctx.stroke();
+        ctx.globalAlpha = cfg.shadowAlpha; ctx.lineWidth = w; ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+    // Cabeza: esfera en torno al punto medio(neck_nose, coronilla); reemplaza el hueso 9→10 y el punto 9.
+    let hd = NaN, hsx = NaN, hsy = NaN, hr = 0, hm = cfg.headRadius;
+    const ok9 = Number.isFinite(P[27]), ok10 = Number.isFinite(P[30]);
+    if (ok9 || ok10) {
+      const i0 = ok9 ? 9 : 10, i1 = ok10 ? 10 : 9;
+      hd = this._proj((P[3 * i0] + P[3 * i1]) / 2, (P[3 * i0 + 1] + P[3 * i1 + 1]) / 2 - fl, (P[3 * i0 + 2] + P[3 * i1 + 2]) / 2);
+      hsx = ps[0]; hsy = ps[1];
+      const len = Math.hypot(P[27] - P[30], P[28] - P[31], P[29] - P[32]);
+      hm = clamp(Number.isFinite(len) ? 0.6 * len : cfg.headRadius, 0.07, 0.13);
+      hr = clamp(hm * f / hd, 2.5, 60);
+    }
+    // Elementos: 0..15 huesos (articulación hija = elemento + 1), 16..32 articulaciones; invisible → −∞ (al final).
+    for (let i = 1; i < 17; i++) {
+      const d = i === 10 ? NaN : (sd[H36M_PARENTS[i]] + sd[i]) / 2;
+      depth[i - 1] = d === d ? d : -Infinity;
+    }
+    for (let j = 0; j < 17; j++) {
+      const d = j === 9 ? NaN : j === 10 ? hd - hm : sd[j] - cfg.jointRadius;
+      depth[16 + j] = d === d ? d : -Infinity;
+    }
+    skSortFarFirst(order, depth, 33);
+    for (let n = 0; n < 33; n++) {
+      const it = order[n], dd = depth[it];
+      if (dd === -Infinity) break;
+      const lvl = Math.round(clamp((dd - dmin) / span, 0, 1) * (V3_SHADES - 1));
+      if (it < 16) {
+        const b = it + 1, a = H36M_PARENTS[b], w = boneW(dd);
+        ctx.globalAlpha = Math.min(V[a], V[b]) < minVis ? cfg.fadedAlpha : 1;
+        ctx.beginPath(); ctx.moveTo(sx[a], sy[a]); ctx.lineTo(sx[b], sy[b]);
+        ctx.strokeStyle = cfg.outline; ctx.lineWidth = w + 2; ctx.stroke();
+        ctx.strokeStyle = this._shade[V3_SIDE[b]][lvl]; ctx.lineWidth = w; ctx.stroke();
+        if (w >= 4) { // franja brillante: se lee como un tubo
+          const o = 0.18 * w;
+          ctx.beginPath(); ctx.moveTo(sx[a] - o, sy[a] - o); ctx.lineTo(sx[b] - o, sy[b] - o);
+          ctx.strokeStyle = cfg.gloss; ctx.lineWidth = 0.3 * w; ctx.stroke();
+        }
+      } else {
+        const j = it - 16, head = j === 10;
+        const r = head ? hr : clamp(cfg.jointRadius * f / sd[j], cfg.minPx, 0.6 * cfg.maxPx);
+        ctx.globalAlpha = V[j] < minVis ? cfg.fadedAlpha : 1;
+        ctx.beginPath(); ctx.arc(head ? hsx : sx[j], head ? hsy : sy[j], r, 0, TWO_PI);
+        ctx.fillStyle = this._shade[V3_SIDE[j]][lvl]; ctx.fill();
+        ctx.strokeStyle = cfg.ring; ctx.lineWidth = head ? 1.5 : Math.max(1, 0.3 * r); ctx.stroke();
+      }
+    }
+  }
+
+  /** @private Verdadero mientras la cámara se sigue moviendo sola (transición, giro automático, ajuste). */
+  _animating() {
+    return this.opts.autoRotate || this._yaw !== this._tyaw || this._pitch !== this._tpitch
+      || Math.abs(this._need - this._dist) > 0.005 * this._dist;
+  }
+
+  /** @private Agenda un dibujo propio en el próximo cuadro de animación (solo navegadores). */
+  _kick() {
+    if (this._raf || this._destroyed || typeof globalThis.requestAnimationFrame !== 'function') return;
+    this._raf = globalThis.requestAnimationFrame(() => {
+      this._raf = 0;
+      if (nowMs() - this._lastRender > 12) this.render();
+      else if (this._animating()) this._kick();
+    });
+  }
+}
+
+return { clamp, View3D };
+})();
 // ---- ui/corredor.mjs ----
 __mods["ui/corredor"] = (() => {
 /* ====================================================================
@@ -6360,7 +6431,10 @@ const { siluetaPara, opacidadSilueta } = __mods["silueta"];
 const { progreso, crearMarca, dibujarRecorrido } = __mods["recorrido"];
 const { crearEstabilizador, crearLargosFijos } = __mods["estabilizar"];
 const { synthSession } = __mods["synth"];
-const { SKELETON_CONFIG, toJoints, PoseSmoother, drawSkeleton2D, View3D, createLifter, completarLadoOculto, ZONAS, zonaDeAviso } = __mods["skeleton"];
+const { SKELETON_CONFIG, toJoints, PoseSmoother, completarLadoOculto, ZONAS, zonaDeAviso } = __mods["skeleton"];
+const { drawSkeleton2D } = __mods["ui/esqueleto-2d"];
+const { View3D } = __mods["ui/vista-3d"];
+const { createLifter } = __mods["infra/lifter"];
 const { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt, correctFrame, describeTilt, isCorrectable, quarterTurn } = __mods["orientation"];
 const { Sensors } = __mods["sensors"];
 const { elegirFormatoVideo } = __mods["compartir"];
@@ -7525,6 +7599,114 @@ function buildDemo(test, sex) {
 }
 
 return { Runner, conectarCorredor, buildDemo, pickSide, blankJoints, REGLAS };
+})();
+// ---- ui/ensayo.mjs ----
+__mods["ui/ensayo"] = (() => {
+/* ====================================================================
+   FitGram — «Revisar todo» antes de presentar: cámara, modelo, sensores.
+   ==================================================================== */
+
+/* Una lista de chequeo para correr en el equipo del pitch (la Lenovo Tab P12) antes de presentar. Cada punto dice
+   ok / ojo / falla y qué hacer. No guarda nada. */
+
+const { openCameraStream, waitFor } = __mods["camara"];
+const { cameraErrorMessage } = __mods["camara-errores"];
+const { Engine } = __mods["motor"];
+const { createTiltEstimator } = __mods["orientation"];
+const { Sensors } = __mods["sensors"];
+const { Voice } = __mods["sonido"];
+const { modeloEfectivo } = __mods["ui/ajustes"];
+const { S } = __mods["ui/contexto"];
+const { $, esc } = __mods["utiles"];
+
+const Ensayo = {
+  corriendo: false,
+  async run() {
+    if (this.corriendo) return;
+    this.corriendo = true;
+    const ul = $('ensayo-out'), btn = $('btn-ensayo');
+    btn.disabled = true; ul.innerHTML = '';
+    const poner = (nivel, titulo, detalle) => {
+      const li = document.createElement('li');
+      li.className = nivel;
+      li.innerHTML = `<span class="i" aria-hidden="true">${nivel === 'ok' ? '✓' : nivel === 'warn' ? '!' : '✕'}</span><span><b>${esc(titulo)}</b> · ${esc(detalle)}</span>`;
+      li.setAttribute('aria-label', `${nivel === 'ok' ? 'Bien' : nivel === 'warn' ? 'Ojo' : 'Falla'}: ${titulo}. ${detalle}`);
+      ul.appendChild(li);
+    };
+    let stream = null;
+    try {
+      // 1. Sitio seguro (sin HTTPS no hay cámara ni sensores)
+      if (window.isSecureContext === false) poner('bad', 'Conexión', 'El sitio no es seguro (HTTPS): la cámara no va a funcionar. Abre la app desde dief-ysis.github.io/fitgram.');
+      else poner('ok', 'Conexión', 'Sitio seguro.');
+      // 2. Cámara
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true;
+      try {
+        stream = await openCameraStream(S.settings.facing);
+        v.srcObject = stream; await v.play().catch(() => {});
+        await waitFor(() => v.videoWidth > 0, 4000);
+        const s = stream.getVideoTracks()[0]?.getSettings?.() || {};
+        poner(v.videoWidth >= 640 ? 'ok' : 'warn', 'Cámara', `${v.videoWidth}×${v.videoHeight}${s.frameRate ? `, ${Math.round(s.frameRate)} cuadros/s` : ''} (${S.settings.facing === 'user' ? 'frontal' : 'trasera'}).`);
+      } catch (e) {
+        const m = cameraErrorMessage(e, { secure: window.isSecureContext !== false });
+        poner('bad', 'Cámara', `${m.title}. ${m.detail}`);
+      }
+      // 3. Detector y velocidad
+      try {
+        await Engine.load(modeloEfectivo(), () => {});
+        if (v.videoWidth) {
+          const ms = [];
+          for (let i = 0; i < 25; i++) {
+            const t0 = performance.now();
+            Engine.detect(v, performance.now(), v.videoWidth / v.videoHeight);
+            ms.push(performance.now() - t0);
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+          const prom = ms.slice(5).reduce((a, b) => a + b, 0) / (ms.length - 5);
+          const fps = Math.min(30, 1000 / Math.max(prom, 1));
+          poner('ok', 'Detector', Engine.info());
+          poner(fps >= 15 ? 'ok' : 'warn', 'Velocidad', `unos ${Math.round(fps)} cuadros por segundo (${Math.round(prom)} ms por cuadro).${fps < 15 ? (modeloEfectivo() === 'lite' ? ' Está bajo 15: cierra otras apps y vuelve a probar.' : ' Está bajo 15: prueba el modelo «Rápido».') : ''}`);
+        } else poner('warn', 'Detector', `${Engine.info()}. Sin cámara no se pudo medir la velocidad.`);
+      } catch (e) { poner('bad', 'Detector', `No cargó: ${e?.message || e}`); }
+      // 4. Sensores
+      try {
+        await Sensors.requestPermission();
+        const est = createTiltEstimator({ facing: S.settings.facing });
+        Sensors.start(est, { facing: S.settings.facing });
+        await new Promise((r) => setTimeout(r, 1500));
+        const st = est.state(performance.now()); Sensors.stop();
+        const ok = st.sensors.orientation || st.sensors.accelerometer;
+        const t = st.lastStill || st.tilt;
+        poner(ok ? 'ok' : 'warn', 'Sensores', ok ? `responden${t && Number.isFinite(t.roll) ? `; inclinación ahora: ${Math.round(Math.abs(t.roll))}°` : ''}.` : (Sensors.permission === 'denied' ? 'permiso rechazado: la inclinación se estimará con la postura.' : 'no responden: la inclinación se estimará con la postura.'));
+      } catch { poner('warn', 'Sensores', 'no se pudieron leer: la inclinación se estimará con la postura.'); }
+      // 5. Voz
+      const hayVoz = 'speechSynthesis' in window;
+      poner(hayVoz && Voice.voice ? 'ok' : hayVoz ? 'warn' : 'bad', 'Voz',
+        !hayVoz ? 'este navegador no habla: los avisos serán solo en pantalla.'
+          : Voice.voice ? `voz en español (${Voice.voice.lang}).${S.settings.voice ? ' Sube el volumen del equipo.' : ' Está apagada en Ajustes.'}`
+            : 'no hay voz en español instalada; puede hablar con acento o en otro idioma.');
+      // 6. Sin conexión
+      try {
+        const keys = (await caches.keys()).filter((k) => k.endsWith('-heavy'));
+        let n = 0;
+        for (const k of keys) n += (await (await caches.open(k)).keys()).length;
+        poner(n >= 3 ? 'ok' : 'warn', 'Sin conexión', n >= 3 ? 'el detector y los modelos están guardados: funciona en modo avión.' : 'todavía no está preparada: toca «Preparar para usar sin conexión» abajo, con wifi.');
+      } catch { poner('warn', 'Sin conexión', 'no se pudo revisar.'); }
+      // 7. Batería y pantalla
+      try {
+        const b = await navigator.getBattery?.();
+        if (b) poner(b.level >= 0.5 || b.charging ? 'ok' : 'warn', 'Batería', `${Math.round(b.level * 100)} %${b.charging ? ', cargando' : ''}.${b.level < 0.5 && !b.charging ? ' Cárgala antes de presentar.' : ''}`);
+      } catch { /* sin dato de batería */ }
+      poner('wakeLock' in navigator ? 'ok' : 'warn', 'Pantalla', 'wakeLock' in navigator ? 'la app mantiene la pantalla encendida durante la prueba.' : 'este navegador puede apagar la pantalla: súbele el tiempo de apagado.');
+    } finally {
+      try { for (const tr of stream?.getTracks() || []) tr.stop(); } catch { /* ignore */ }
+      $('engine-info').textContent = Engine.info();
+      btn.disabled = false; this.corriendo = false;
+    }
+  },
+};
+
+return { Ensayo };
 })();
 // ---- ui/navegacion.mjs ----
 __mods["ui/navegacion"] = (() => {
@@ -9302,7 +9484,7 @@ const { elegirFormatoVideo } = __mods["compartir"];
 const { clasificar, normsFor } = __mods["dominio/clasificacion"];
 const { AGE_RANGE, coversAge } = __mods["norms"];
 const { COLORS, END_TEXT, ORDER, TESTS } = __mods["pruebas"];
-const { View3D } = __mods["skeleton"];
+const { View3D } = __mods["ui/vista-3d"];
 const { renderDelta } = __mods["ui/avance"];
 const { S, classify } = __mods["ui/contexto"];
 const { openIntro, textoMeta } = __mods["ui/intro-pantalla"];
@@ -9539,140 +9721,17 @@ const grabarRevision = () => Review?.grabar();
 
 return { renderDominio, grabarRevision, renderResult, setupReview, guardarArchivo, renderGuardar };
 })();
-// ---- app.mjs ----
-__mods["app"] = (() => {
-// FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
-// build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
-const { H36M } = __mods["skeleton"];
-const Hist = __mods["history"];
-const Val = __mods["validation"];
-const { createTiltEstimator } = __mods["orientation"];
-const { Sensors } = __mods["sensors"];
-const { esqueletoParaCompartir, visor3dHtml, nombreArchivo } = __mods["compartir"];
-const { cameraErrorMessage } = __mods["camara-errores"];
-const { URLS, Engine } = __mods["motor"];
-const { ORDER, TODAS, TESTS, sostenida } = __mods["pruebas"];
-const { $, esc, num } = __mods["utiles"];
-const { Voice, Sound, WakeLock } = __mods["sonido"];
-const { esTelefono, waitFor, openCameraStream } = __mods["camara"];
-const { Game, conectarJuego } = __mods["modo-juego"];
-const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
-const { Runner, conectarCorredor } = __mods["ui/corredor"];
-const { conectarCuenta, bindCuenta, pedirSync, cancelarSync } = __mods["ui/cuenta-pantalla"];
-const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
-const { Est, S, Cuenta, classify } = __mods["ui/contexto"];
-const { alMostrar, show } = __mods["ui/navegacion"];
-const { demoHistory, hasDemoData } = __mods["ui/demo"];
-const { dateLabel } = __mods["ui/avance"];
-const { renderOnb } = __mods["ui/bienvenida"];
-const { openIntro, probarDominio, opcionesAnalizador } = __mods["ui/intro-pantalla"];
-const { resultText, renderHub, renderHoy } = __mods["ui/hoy-pantalla"];
-const { grabarRevision, renderResult, guardarArchivo, renderGuardar } = __mods["ui/resultado-pantalla"];
-const { renderProfile, describeForCsv } = __mods["ui/perfil-pantalla"];
-/* ------------------------------------------------------------------ configuración */
-
-
-
-/** Modelo que se usa de verdad: «Automático» elige el rápido en teléfonos y el preciso en tablets y computadores. */
-function modeloEfectivo() {
-  const m = S.settings.model;
-  return m === 'lite' || m === 'full' ? m : esTelefono() || S.settings.autoLento ? 'lite' : 'full';
-}
-
-/* ------------------------------------------------------------------ utilidades */
-
-/* ------------------------------------------------------------------ voz y sonido */
-
-/* ------------------------------------------------------------------ motor de pose (MediaPipe Tasks Vision) */
-
-/* ------------------------------------------------------------------ estado */
-
-S.valid = loadValid(); // mediciones del modo validación, en su propia llave
-
-/* ------------------------------------------------------------------ clasificación */
-
-
-/* ------------------------------------------------------------------ navegación */
-
-
-
-
-
-/* ------------------------------------------------------------------ bienvenida */
-
-
-/* ------------------------------------------------------------------ hub */
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ introducción */
-
-
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ resultado */
-
-
-
-
-
-
-
-/* ------------------------------------------------------------------ avance */
-
-
-
-
-
-
-
-
-/* --- datos de demostración -------------------------------------------------
-   El avance solo se ve con varias mediciones separadas en el tiempo, y nadie
-   tiene dos meses para esperar antes de una presentación. Esto siembra tres
-   evaluaciones de ejemplo (hace 8 semanas, hace 4, hoy) para poder mirar y
-   mostrar la pantalla. Queda marcado en pantalla: no se presenta como dato real.
-
-   Se activa con `index.html?demo=historial`, o desde la consola con
-   `FITGRAM.seedDemoHistory()`. Se borra con «Borrar mis datos de este teléfono».
-   --------------------------------------------------------------------------- */
-
-
-
-
-function seedDemoHistory(target = 'profile') {
-  if (!S.profile.age) S.profile.age = 20;
-  if (!S.profile.sex) S.profile.sex = 'M';
-  S.history = demoHistory();
-  S.results = Hist.latestMap(S.history, ORDER);
-  S.last = null;
-  Est.guardar();
-  if (ORDER.includes(target)) { S.test = target; show('result'); renderResult(target); return; }
-  show(target === 'hub' ? 'hub' : 'profile');
-}
-
-
-
-/* ------------------------------------------------------------------ perfil */
-
-
-
-
-
-/* ------------------------------------------------------------------ sin conexión */
+// ---- ui/sin-conexion.mjs ----
+__mods["ui/sin-conexion"] = (() => {
+/* ====================================================================
+   FitGram — service worker: uso sin conexión y aviso de versión nueva.
+   ==================================================================== */
 
 /* El service worker (sw.js) guarda la app en el teléfono. Acá va solo la parte
    de la página: registrarlo, mostrar el avance y avisar cuando hay una versión
    nueva, en vez de cambiarla por debajo mientras alguien está en una prueba. */
+
+const { $ } = __mods["utiles"];
 
 let swReg = null;
 
@@ -9681,6 +9740,9 @@ const offlineInfo = (msg) => { $('offline-info').textContent = msg; };
 function swMsg(type) {
   (navigator.serviceWorker?.controller || swReg?.active)?.postMessage({ type });
 }
+
+/** Pide a la versión nueva que espera que tome el control (botón «Actualizar»). */
+function activarVersionNueva() { swReg?.waiting?.postMessage({ type: 'activarAhora' }); }
 
 function registrarSW() {
   if (!('serviceWorker' in navigator)) {
@@ -9725,98 +9787,14 @@ function registrarSW() {
   });
 }
 
-/* ------------------------------------------------------------------ ensayo antes de presentar */
-
-/* Una lista de chequeo para correr en el equipo del pitch (la Lenovo Tab P12) antes de presentar. Cada punto dice
-   ok / ojo / falla y qué hacer. No guarda nada. */
-const Ensayo = {
-  corriendo: false,
-  async run() {
-    if (this.corriendo) return;
-    this.corriendo = true;
-    const ul = $('ensayo-out'), btn = $('btn-ensayo');
-    btn.disabled = true; ul.innerHTML = '';
-    const poner = (nivel, titulo, detalle) => {
-      const li = document.createElement('li');
-      li.className = nivel;
-      li.innerHTML = `<span class="i" aria-hidden="true">${nivel === 'ok' ? '✓' : nivel === 'warn' ? '!' : '✕'}</span><span><b>${esc(titulo)}</b> · ${esc(detalle)}</span>`;
-      li.setAttribute('aria-label', `${nivel === 'ok' ? 'Bien' : nivel === 'warn' ? 'Ojo' : 'Falla'}: ${titulo}. ${detalle}`);
-      ul.appendChild(li);
-    };
-    let stream = null;
-    try {
-      // 1. Sitio seguro (sin HTTPS no hay cámara ni sensores)
-      if (window.isSecureContext === false) poner('bad', 'Conexión', 'El sitio no es seguro (HTTPS): la cámara no va a funcionar. Abre la app desde dief-ysis.github.io/fitgram.');
-      else poner('ok', 'Conexión', 'Sitio seguro.');
-      // 2. Cámara
-      const v = document.createElement('video');
-      v.muted = true; v.playsInline = true;
-      try {
-        stream = await openCameraStream(S.settings.facing);
-        v.srcObject = stream; await v.play().catch(() => {});
-        await waitFor(() => v.videoWidth > 0, 4000);
-        const s = stream.getVideoTracks()[0]?.getSettings?.() || {};
-        poner(v.videoWidth >= 640 ? 'ok' : 'warn', 'Cámara', `${v.videoWidth}×${v.videoHeight}${s.frameRate ? `, ${Math.round(s.frameRate)} cuadros/s` : ''} (${S.settings.facing === 'user' ? 'frontal' : 'trasera'}).`);
-      } catch (e) {
-        const m = cameraErrorMessage(e, { secure: window.isSecureContext !== false });
-        poner('bad', 'Cámara', `${m.title}. ${m.detail}`);
-      }
-      // 3. Detector y velocidad
-      try {
-        await Engine.load(modeloEfectivo(), () => {});
-        if (v.videoWidth) {
-          const ms = [];
-          for (let i = 0; i < 25; i++) {
-            const t0 = performance.now();
-            Engine.detect(v, performance.now(), v.videoWidth / v.videoHeight);
-            ms.push(performance.now() - t0);
-            await new Promise((r) => requestAnimationFrame(r));
-          }
-          const prom = ms.slice(5).reduce((a, b) => a + b, 0) / (ms.length - 5);
-          const fps = Math.min(30, 1000 / Math.max(prom, 1));
-          poner('ok', 'Detector', Engine.info());
-          poner(fps >= 15 ? 'ok' : 'warn', 'Velocidad', `unos ${Math.round(fps)} cuadros por segundo (${Math.round(prom)} ms por cuadro).${fps < 15 ? (modeloEfectivo() === 'lite' ? ' Está bajo 15: cierra otras apps y vuelve a probar.' : ' Está bajo 15: prueba el modelo «Rápido».') : ''}`);
-        } else poner('warn', 'Detector', `${Engine.info()}. Sin cámara no se pudo medir la velocidad.`);
-      } catch (e) { poner('bad', 'Detector', `No cargó: ${e?.message || e}`); }
-      // 4. Sensores
-      try {
-        await Sensors.requestPermission();
-        const est = createTiltEstimator({ facing: S.settings.facing });
-        Sensors.start(est, { facing: S.settings.facing });
-        await new Promise((r) => setTimeout(r, 1500));
-        const st = est.state(performance.now()); Sensors.stop();
-        const ok = st.sensors.orientation || st.sensors.accelerometer;
-        const t = st.lastStill || st.tilt;
-        poner(ok ? 'ok' : 'warn', 'Sensores', ok ? `responden${t && Number.isFinite(t.roll) ? `; inclinación ahora: ${Math.round(Math.abs(t.roll))}°` : ''}.` : (Sensors.permission === 'denied' ? 'permiso rechazado: la inclinación se estimará con la postura.' : 'no responden: la inclinación se estimará con la postura.'));
-      } catch { poner('warn', 'Sensores', 'no se pudieron leer: la inclinación se estimará con la postura.'); }
-      // 5. Voz
-      const hayVoz = 'speechSynthesis' in window;
-      poner(hayVoz && Voice.voice ? 'ok' : hayVoz ? 'warn' : 'bad', 'Voz',
-        !hayVoz ? 'este navegador no habla: los avisos serán solo en pantalla.'
-          : Voice.voice ? `voz en español (${Voice.voice.lang}).${S.settings.voice ? ' Sube el volumen del equipo.' : ' Está apagada en Ajustes.'}`
-            : 'no hay voz en español instalada; puede hablar con acento o en otro idioma.');
-      // 6. Sin conexión
-      try {
-        const keys = (await caches.keys()).filter((k) => k.endsWith('-heavy'));
-        let n = 0;
-        for (const k of keys) n += (await (await caches.open(k)).keys()).length;
-        poner(n >= 3 ? 'ok' : 'warn', 'Sin conexión', n >= 3 ? 'el detector y los modelos están guardados: funciona en modo avión.' : 'todavía no está preparada: toca «Preparar para usar sin conexión» abajo, con wifi.');
-      } catch { poner('warn', 'Sin conexión', 'no se pudo revisar.'); }
-      // 7. Batería y pantalla
-      try {
-        const b = await navigator.getBattery?.();
-        if (b) poner(b.level >= 0.5 || b.charging ? 'ok' : 'warn', 'Batería', `${Math.round(b.level * 100)} %${b.charging ? ', cargando' : ''}.${b.level < 0.5 && !b.charging ? ' Cárgala antes de presentar.' : ''}`);
-      } catch { /* sin dato de batería */ }
-      poner('wakeLock' in navigator ? 'ok' : 'warn', 'Pantalla', 'wakeLock' in navigator ? 'la app mantiene la pantalla encendida durante la prueba.' : 'este navegador puede apagar la pantalla: súbele el tiempo de apagado.');
-    } finally {
-      try { for (const tr of stream?.getTracks() || []) tr.stop(); } catch { /* ignore */ }
-      $('engine-info').textContent = Engine.info();
-      btn.disabled = false; this.corriendo = false;
-    }
-  },
-};
-
-/* ------------------------------------------------------------------ modo stand */
+return { swReg, offlineInfo, swMsg, activarVersionNueva, registrarSW };
+})();
+// ---- ui/stand.mjs ----
+__mods["ui/stand"] = (() => {
+/* ====================================================================
+   FitGram — modo stand (feria): teléfono prestado, sin guardar nada,
+   vuelve a los datos en blanco tras unos minutos sin uso.
+   ==================================================================== */
 
 /* Para una feria: cualquiera toma el teléfono, prueba y se lo pasa al siguiente.
    Tres problemas que resuelve:
@@ -9825,10 +9803,20 @@ const Ensayo = {
      2. Los resultados de una persona quedaban guardados y la siguiente veía un
         "avance" que no era suyo.
      3. El detector pesa varios MB y nadie quiere esperarlo con gente mirando.
-   En modo stand no se escribe nada en el teléfono: saveStore y saveValid salen
+   En modo stand no se escribe nada en el teléfono: Est.guardar y saveValid salen
    antes de tocar localStorage. */
 
+const Hist = __mods["history"];
+const { Engine } = __mods["motor"];
+const { TODAS } = __mods["pruebas"];
+const { modeloEfectivo } = __mods["ui/ajustes"];
+const { renderOnb } = __mods["ui/bienvenida"];
+const { S } = __mods["ui/contexto"];
+const { show } = __mods["ui/navegacion"];
+const { $, num } = __mods["utiles"];
+
 const STAND_IDLE_MS = 4 * 60 * 1000;
+
 let standIdleTimer = null;
 
 const standStatus = (msg) => { $('stand-status').textContent = msg; };
@@ -9872,29 +9860,61 @@ function exitStand() {
   location.replace(location.pathname);
 }
 
-/* ------------------------------------------------------------------ ajustes */
+return { STAND_IDLE_MS, standIdleTimer, standStatus, nextPerson, touchStandIdle, enterStand, exitStand };
+})();
+// ---- app.mjs ----
+__mods["app"] = (() => {
+// FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
+// build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
+const { H36M } = __mods["skeleton"];
+const Hist = __mods["history"];
+const Val = __mods["validation"];
+const { createTiltEstimator } = __mods["orientation"];
+const { Sensors } = __mods["sensors"];
+const { esqueletoParaCompartir, visor3dHtml, nombreArchivo } = __mods["compartir"];
+const { URLS, Engine } = __mods["motor"];
+const { ORDER, TODAS, TESTS, sostenida } = __mods["pruebas"];
+const { $, num } = __mods["utiles"];
+const { Voice, Sound, WakeLock } = __mods["sonido"];
+const { Game, conectarJuego } = __mods["modo-juego"];
+const { Arbol, conectarArbol } = __mods["arbol-pantalla"];
+const { Runner, conectarCorredor } = __mods["ui/corredor"];
+const { conectarCuenta, bindCuenta, pedirSync, cancelarSync } = __mods["ui/cuenta-pantalla"];
+const { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } = __mods["validacion-pantalla"];
+const { Est, S, Cuenta, classify } = __mods["ui/contexto"];
+const { alMostrar, show } = __mods["ui/navegacion"];
+const { demoHistory, hasDemoData } = __mods["ui/demo"];
+const { dateLabel } = __mods["ui/avance"];
+const { renderOnb } = __mods["ui/bienvenida"];
+const { openIntro, probarDominio, opcionesAnalizador } = __mods["ui/intro-pantalla"];
+const { resultText, renderHub, renderHoy } = __mods["ui/hoy-pantalla"];
+const { grabarRevision, renderResult, guardarArchivo, renderGuardar } = __mods["ui/resultado-pantalla"];
+const { renderProfile, describeForCsv } = __mods["ui/perfil-pantalla"];
+const { modeloEfectivo, renderSettings } = __mods["ui/ajustes"];
+const { offlineInfo, swMsg, activarVersionNueva, registrarSW } = __mods["ui/sin-conexion"];
+const { Ensayo } = __mods["ui/ensayo"];
+const { nextPerson, touchStandIdle, enterStand, exitStand } = __mods["ui/stand"];
+S.valid = loadValid(); // mediciones del modo validación, en su propia llave
 
-function renderSettings() {
-  $('set-voice').checked = !!S.settings.voice;
-  $('set-angles').checked = !!S.settings.angles;
-  $('set-calidad').checked = !!S.settings.calidad;
-  $('set-grabar').checked = !!S.settings.grabarVideo;
-  $('set-juego').checked = S.settings.mostrarJuego !== false;
-  $('set-silueta').checked = S.settings.silueta !== false;
-  $('set-tilt').checked = !!S.settings.tiltCorrection;
-  $('set-stand').checked = !!S.stand;
-  $('set-valid').checked = !!S.settings.valid;
-  $('btn-open-valid').hidden = !S.settings.valid;
-  const box = $('model-pills');
-  box.innerHTML = '';
-  for (const [k, l] of [['auto', esTelefono() || S.settings.autoLento ? 'Automático (rápido)' : 'Automático (preciso)'], ['full', 'Preciso'], ['lite', 'Rápido']]) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'pill'; b.textContent = l;
-    b.setAttribute('aria-pressed', String(S.settings.model === k));
-    b.addEventListener('click', () => { S.settings.model = k; S.settings.modeloElegido = true; S.settings.autoLento = false; Est.guardar(); renderSettings(); });   // elegir de nuevo vuelve a medir
-    box.appendChild(b);
-  }
-  $('engine-info').textContent = Engine.info();
+/* --- datos de demostración -------------------------------------------------
+   El avance solo se ve con varias mediciones separadas en el tiempo, y nadie
+   tiene dos meses para esperar antes de una presentación. Esto siembra tres
+   evaluaciones de ejemplo (hace 8 semanas, hace 4, hoy) para poder mirar y
+   mostrar la pantalla. Queda marcado en pantalla: no se presenta como dato real.
+
+   Se activa con `index.html?demo=historial`, o desde la consola con
+   `FITGRAM.seedDemoHistory()`. Se borra con «Borrar mis datos de este teléfono».
+   --------------------------------------------------------------------------- */
+
+function seedDemoHistory(target = 'profile') {
+  if (!S.profile.age) S.profile.age = 20;
+  if (!S.profile.sex) S.profile.sex = 'M';
+  S.history = demoHistory();
+  S.results = Hist.latestMap(S.history, ORDER);
+  S.last = null;
+  Est.guardar();
+  if (ORDER.includes(target)) { S.test = target; show('result'); renderResult(target); return; }
+  show(target === 'hub' ? 'hub' : 'profile');
 }
 
 /* ------------------------------------------------------------------ arranque */
@@ -10018,7 +10038,7 @@ function bind() {
   });
   $('btn-update').addEventListener('click', () => {
     $('update-bar').hidden = true;
-    swReg?.waiting?.postMessage({ type: 'activarAhora' });
+    activarVersionNueva();
   });
   $('onb-age-num').addEventListener('input', (e) => {
     const v = parseInt(e.target.value, 10);

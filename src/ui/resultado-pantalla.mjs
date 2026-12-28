@@ -7,7 +7,7 @@ import { elegirFormatoVideo } from '../compartir.mjs';
 import { clasificar, normsFor } from '../dominio/clasificacion.mjs';
 import { AGE_RANGE, coversAge } from '../norms.mjs';
 import { COLORS, END_TEXT, ORDER, TESTS } from '../pruebas.mjs';
-import { View3D } from '../skeleton.mjs';
+import { View3D } from './vista-3d.mjs';
 import { renderDelta } from './avance.mjs';
 import { S, classify } from './contexto.mjs';
 import { openIntro, textoMeta } from './intro-pantalla.mjs';
