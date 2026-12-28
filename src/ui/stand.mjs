@@ -13,7 +13,7 @@
    En modo stand no se escribe nada en el teléfono: Est.guardar y saveValid salen
    antes de tocar localStorage. */
 
-import * as Hist from '../dominio/history.mjs';
+import * as Hist from '../dominio/historial.mjs';
 import { Engine } from '../infra/motor.mjs';
 import { TODAS } from '../dominio/pruebas.mjs';
 import { modeloEfectivo } from './ajustes.mjs';

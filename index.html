@@ -885,6 +885,435 @@ try {
   document.body.insertAdjacentHTML('afterbegin', '<div style="padding:16px;font:16px sans-serif;background:#b23b3b;color:#fff">FitGram no pudo cargar una parte de la app. Revisa tu conexión y vuelve a abrirla.</div>');
   throw e;
 }
+// ---- dominio/esqueleto.mjs ----
+__mods["dominio/esqueleto"] = (() => {
+// FitGram v0 — src/dominio/esqueleto.mjs
+//
+// Mapas de articulaciones (BlazePose 33 → Human3.6M 17 / COCO 17), PoseFrame → Joints, suavizado 1€,
+// el modelo de pose puro. El dibujo 2D está en ui/esqueleto-2d.mjs, el visor 3D en ui/vista-3d.mjs y el
+// elevador 2D→3D en infra/lifter.mjs.
+//
+// Reglas del módulo (CONTRACT.md): ES2022, sin dependencias, sin tocar el DOM al cargar el módulo,
+// funciona igual en Node 22 y en navegadores de celular.
+//
+// Convenciones de coordenadas en todo el archivo:
+// - `lm`    : coordenadas de imagen normalizadas, x,y en [0,1], y HACIA ABAJO, sin espejo (MediaPipe).
+// - `world` : metros, origen = centro de caderas, x a la derecha, y HACIA ABAJO, z profundidad (z menor = más cerca).
+// - el visor 3D usa por dentro un sistema con y HACIA ARRIBA: X = x, Y = -y, Z = -z (dextrógiro; la
+//   cámara de la vista "frente" está en +Z mirando hacia -Z, como la cámara del teléfono).
+
+/**
+ * Constantes ajustables de esqueleto.mjs, agrupadas y congeladas (CONTRACT: un objeto congelado por módulo).
+ * - `headFactor`: coronilla ≈ centroOrejas + headFactor × (centroOrejas − tórax).
+ * - `minVisibility`: bajo esto, articulaciones y huesos se dibujan tenues y punteados.
+ * - `colors`: convención de captura de movimiento (izquierda del sujeto azul, derecha naranja, eje gris).
+ * - `smoother`: valores por defecto de PoseSmoother (filtro 1€, Casiez 2012) ajustados para pose a ~30 fps.
+ * - `draw2D` / `view3D`: estilos de dibujo (px de CSS salvo que se diga; tamaños 3D en metros).
+ * - `lifter`: valores por defecto del elevador VideoPose3D.
+ * @type {Readonly<object>}
+ */
+const SKELETON_CONFIG = Object.freeze({
+  headFactor: 0.45,
+  minVisibility: 0.5,
+  colors: Object.freeze({ left: '#2F9BD3', right: '#E8613C', axial: '#8A96A3' }),
+  smoother: Object.freeze({
+    lm: Object.freeze({ minCutoff: 1.0, beta: 20 }),    // unidades de imagen normalizadas (velocidad en unidades/s)
+    world: Object.freeze({ minCutoff: 1.0, beta: 10 }), // metros (velocidad en m/s)
+    dCutoff: 1.0,
+  }),
+  draw2D: Object.freeze({
+    boneWidth: 4.5, outlineWidth: 1.25, outlineColor: 'rgba(8,12,18,0.72)',
+    jointRadius: 4, ringWidth: 1.5, ringColor: 'rgba(255,255,255,0.92)',
+    footWidthFactor: 0.7, fadedAlpha: 0.38, dash: 6,
+    highlightFactor: 2.0, angleRadius: 34, angleFill: 'rgba(255,255,255,0.32)',
+    labelFont: '700 {px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    labelSize: 18, labelColor: '#FFFFFF', labelOutline: 'rgba(8,12,18,0.85)',
+  }),
+  view3D: Object.freeze({
+    fovDeg: 32,                 // campo visual en el lado más corto del canvas
+    near: 0.05, minDistance: 1.2, maxDistance: 12, minDepth: 0.6,
+    radiusDistance: 3.0,        // cámara a ≥ 3 radios del cuerpo del objetivo (limita la distorsión de perspectiva)
+    framing: 0.85,              // los extremos del cuerpo pueden llegar al 85 % de media vista
+    background: '#0E1318',
+    ankleHeight: 0.08, floorClearance: 0.03, // suelo = mín(tobillo más bajo − 8 cm, articulación más baja − 3 cm)
+    gridStep: 0.25, gridHalf: 2.0, gridAlphas: Object.freeze([0.28, 0.18, 0.10, 0.045]), gridRGB: '255,255,255',
+    spotAlpha: 0.08, shadowAlpha: 0.24,
+    boneRadius: 0.022, jointRadius: 0.03, headRadius: 0.1, minPx: 1.5, maxPx: 16, depthDarken: 0.5,
+    fadedAlpha: 0.35, outline: 'rgba(4,7,10,0.55)', ring: 'rgba(255,255,255,0.85)', gloss: 'rgba(255,255,255,0.22)',
+    easeSeconds: 0.18, followSeconds: 0.8, fitSeconds: 1.0, autoRotateSpeed: 0.35, // rad/s
+    dragPerSide: Math.PI,       // radianes de órbita por arrastre a lo ancho del lado más corto del canvas
+    pitchMin: -0.2, pitchMax: 1.5,
+    tapSlopPx: 10, tapMaxMs: 300, doubleTapMs: 350,
+  }),
+  lifter: Object.freeze({ receptiveField: 243, refHeight: 1000 }),
+});
+
+/**
+ * Nombre de punto de MediaPipe BlazePose → índice (33 puntos; "l_" = la izquierda del sujeto).
+ * @type {Readonly<Record<string, number>>}
+ */
+const BP = Object.freeze({
+  nose: 0, l_eye_inner: 1, l_eye: 2, l_eye_outer: 3, r_eye_inner: 4, r_eye: 5, r_eye_outer: 6,
+  l_ear: 7, r_ear: 8, mouth_l: 9, mouth_r: 10, l_shoulder: 11, r_shoulder: 12,
+  l_elbow: 13, r_elbow: 14, l_wrist: 15, r_wrist: 16, l_pinky: 17, r_pinky: 18,
+  l_index: 19, r_index: 20, l_thumb: 21, r_thumb: 22, l_hip: 23, r_hip: 24,
+  l_knee: 25, r_knee: 26, l_ankle: 27, r_ankle: 28, l_heel: 29, r_heel: 30,
+  l_foot: 31, r_foot: 32,
+});
+
+const H36M_NAMES = Object.freeze([
+  'pelvis', 'r_hip', 'r_knee', 'r_ankle', 'l_hip', 'l_knee', 'l_ankle', 'spine', 'thorax',
+  'neck_nose', 'head', 'l_shoulder', 'l_elbow', 'l_wrist', 'r_shoulder', 'r_elbow', 'r_wrist',
+]);
+const H36M_PARENTS = Object.freeze([-1, 0, 1, 2, 0, 4, 5, 0, 7, 8, 9, 8, 11, 12, 8, 14, 15]);
+
+/**
+ * Esqueleto Human3.6M de 17 articulaciones en el orden de VideoPose3D.
+ * - `names[i]`, `parents[i]` (−1 para la raíz `pelvis`),
+ * - `left` / `right`: índices de los miembros izquierdos/derechos del sujeto (joints_left/right de VideoPose3D),
+ * - `bones`: 16 pares de índices `[padre, hijo]`.
+ * @type {Readonly<{names: string[], parents: number[], left: number[], right: number[], bones: number[][]}>}
+ */
+const H36M = Object.freeze({
+  names: H36M_NAMES,
+  parents: H36M_PARENTS,
+  left: Object.freeze([4, 5, 6, 11, 12, 13]),
+  right: Object.freeze([1, 2, 3, 14, 15, 16]),
+  bones: Object.freeze(H36M_PARENTS.flatMap((p, i) => (p >= 0 ? [Object.freeze([p, i])] : []))),
+});
+
+/**
+ * Los 17 índices de BlazePose en el orden de puntos COCO (nariz, ojo i/d, oreja i/d, hombro i/d,
+ * codo i/d, muñeca i/d, cadera i/d, rodilla i/d, tobillo i/d) — la entrada 2D de
+ * `pretrained_h36m_detectron_coco.bin` de VideoPose3D (puntos COCO de Detectron).
+ * @type {ReadonlyArray<number>}
+ */
+const COCO17_FROM_BLAZEPOSE = Object.freeze([0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]);
+
+// Índice H36M por nombre, y el lado de dibujo ('left' | 'right' | 'axial') de cada articulación.
+const HI = Object.freeze(Object.fromEntries(H36M_NAMES.map((n, i) => [n, i])));
+const H_SIDE = Object.freeze(H36M_NAMES.map((_, i) =>
+  (H36M.left.includes(i) ? 'left' : H36M.right.includes(i) ? 'right' : 'axial')));
+
+// Nombres de articulaciones que entrega toJoints() (CONTRACT `Joints`).
+// Las orejas, las comisuras de la boca y los nudillos del índice y el meñique se agregaron para las pruebas con barra
+// (v1 de José, 26-nov-2026): la boca da el mentón de las dominadas y los nudillos, la línea de la barra.
+const JOINT_NAMES = Object.freeze([
+  'nose', 'l_ear', 'r_ear', 'mouth_l', 'mouth_r', 'l_shoulder', 'r_shoulder', 'l_elbow', 'r_elbow', 'l_wrist', 'r_wrist',
+  'l_index', 'r_index', 'l_pinky', 'r_pinky', 'l_hip', 'r_hip',
+  'l_knee', 'r_knee', 'l_ankle', 'r_ankle', 'l_heel', 'r_heel', 'l_foot', 'r_foot',
+]);
+
+/**
+ * Convierte un PoseFrame en la estructura `Joints` que usa ejercicios.mjs.
+ * - `j2[name] = { x: lm.x * aspect, y: lm.y, v }` (unidades de imagen corregidas por aspecto, y hacia abajo),
+ * - `j3[name] = { x, y, z, v }` copiado de `frame.world` (metros, y hacia abajo) o `j3 = null`,
+ * - `v = visibility ?? 1`. Los puntos que faltan quedan `{ x: NaN, y: NaN, (z: NaN), v: 0 }`.
+ * @param {{t:number, lm:Array<object>, world?:Array<object>|null, aspect:number}} frame
+ * @returns {{j2: Record<string, {x:number,y:number,v:number}>, j3: Record<string, {x:number,y:number,z:number,v:number}>|null, t:number}}
+ */
+function toJoints(frame) {
+  const lm = frame && Array.isArray(frame.lm) ? frame.lm : null;
+  const world = frame && Array.isArray(frame.world) && frame.world.length ? frame.world : null;
+  const aspect = frame && Number.isFinite(frame.aspect) && frame.aspect > 0 ? frame.aspect : 1;
+  const j2 = {};
+  const j3 = world ? {} : null;
+  for (const name of JOINT_NAMES) {
+    const i = BP[name];
+    const p = lm ? lm[i] : null;
+    j2[name] = p ? { x: p.x * aspect, y: p.y, v: p.visibility ?? 1 } : { x: NaN, y: NaN, v: 0 };
+    if (j3) {
+      const q = world[i];
+      j3[name] = q ? { x: q.x, y: q.y, z: q.z, v: q.visibility ?? 1 } : { x: NaN, y: NaN, z: NaN, v: 0 };
+    }
+  }
+  return { j2, j3, t: frame ? frame.t : NaN };
+}
+
+// Receta de cada articulación H36M como suma ponderada de puntos BlazePose: [índices, pesos].
+const HEAD_K = SKELETON_CONFIG.headFactor;
+const H36M_RECIPE = Object.freeze([
+  [[23, 24], [0.5, 0.5]],                                         // 0 pelvis = centro de caderas
+  [[24], [1]], [[26], [1]], [[28], [1]],                          // 1-3 pierna derecha
+  [[23], [1]], [[25], [1]], [[27], [1]],                          // 4-6 pierna izquierda
+  [[23, 24, 11, 12], [0.25, 0.25, 0.25, 0.25]],                   // 7 columna = punto medio(pelvis, tórax)
+  [[11, 12], [0.5, 0.5]],                                         // 8 tórax = centro de hombros
+  [[0], [1]],                                                     // 9 neck_nose = nariz
+  [[7, 8, 11, 12], [(1 + HEAD_K) / 2, (1 + HEAD_K) / 2, -HEAD_K / 2, -HEAD_K / 2]], // 10 coronilla
+  [[11], [1]], [[13], [1]], [[15], [1]],                          // 11-13 brazo izquierdo
+  [[12], [1]], [[14], [1]], [[16], [1]],                          // 14-16 brazo derecho
+].map((r) => Object.freeze(r)));
+
+/** Visibilidad de un punto: `visibility` de MediaPipe, o un `v` ya convertido, si no 1. */
+function visOf(p) {
+  return p.visibility ?? p.v ?? 1;
+}
+
+/**
+ * Convierte 33 puntos BlazePose (`lm` 2D o `world` 3D) en las 17 articulaciones Human3.6M.
+ * Derivadas: pelvis = centro de caderas; tórax = centro de hombros; columna = punto medio pelvis–tórax;
+ * neck_nose = nariz; cabeza (coronilla) = centroOrejas + 0,45 × (centroOrejas − tórax). Las demás van directo.
+ * `z` se mantiene si todos los puntos que aportan tienen z numérica; `v` = visibilidad media de esos puntos.
+ * Una articulación a la que le falta un punto queda `{ x: NaN, y: NaN, v: 0 }` (nunca lanza error).
+ * @param {Array<{x:number,y:number,z?:number,visibility?:number,v?:number}>} points
+ * @returns {Array<{x:number,y:number,z?:number,v:number}>} 17 puntos en orden H36M
+ */
+function blazeposeToH36M(points) {
+  const out = new Array(17);
+  for (let j = 0; j < 17; j++) {
+    const [idx, w] = H36M_RECIPE[j];
+    let x = 0, y = 0, z = 0, v = 0, hasZ = true, ok = true;
+    for (let k = 0; k < idx.length; k++) {
+      const p = points ? points[idx[k]] : null;
+      if (!p) { ok = false; break; }
+      x += w[k] * p.x;
+      y += w[k] * p.y;
+      if (typeof p.z === 'number') z += w[k] * p.z; else hasZ = false;
+      v += visOf(p);
+    }
+    if (!ok) out[j] = { x: NaN, y: NaN, v: 0 };
+    else out[j] = hasZ ? { x, y, z, v: v / idx.length } : { x, y, v: v / idx.length };
+  }
+  return out;
+}
+
+function isPair(a) {
+  return a != null && typeof a[0] === 'number';
+}
+
+/**
+ * Normalización de pantalla de VideoPose3D (`common/camera.py`): `X / w * 2 − [1, h / w]`, o sea x en
+ * [0, w] → [−1, 1] e y escalada por el mismo factor (se mantiene la proporción, centro de la imagen → 0).
+ * Acepta un arreglo de pares de píxeles `[x, y]` (devuelve un arreglo nuevo de pares) o un solo par.
+ * @param {Array<number[]>|number[]} xyPixels
+ * @param {number} w ancho de la imagen en píxeles
+ * @param {number} h alto de la imagen en píxeles
+ * @returns {Array<number[]>|number[]}
+ */
+function normalizeScreenCoordinates(xyPixels, w, h) {
+  if (!(w > 0) || !(h > 0)) throw new RangeError('normalizeScreenCoordinates: w and h must be > 0');
+  const f = (p) => [p[0] / w * 2 - 1, p[1] / w * 2 - h / w];
+  return isPair(xyPixels) ? f(xyPixels) : Array.from(xyPixels, f);
+}
+
+/**
+ * Inversa de {@link normalizeScreenCoordinates} (`image_coordinates` de VideoPose3D):
+ * `(X + [1, h / w]) * w / 2`. Las mismas formas de entrada (arreglo de pares o un solo par).
+ * @param {Array<number[]>|number[]} xyNorm
+ * @param {number} w ancho de la imagen en píxeles
+ * @param {number} h alto de la imagen en píxeles
+ * @returns {Array<number[]>|number[]} coordenadas en píxeles
+ */
+function imageCoordinates(xyNorm, w, h) {
+  if (!(w > 0) || !(h > 0)) throw new RangeError('imageCoordinates: w and h must be > 0');
+  const f = (p) => [(p[0] + 1) * w / 2, (p[1] + h / w) * w / 2];
+  return isPair(xyNorm) ? f(xyNorm) : Array.from(xyNorm, f);
+}
+
+// ───────────────────────────── Suavizado (filtro 1€) ─────────────────────────────
+
+const TWO_PI = 2 * Math.PI;
+const DEFAULT_DT = 1 / 30; // período de muestreo supuesto cuando no llega una marca de tiempo usable
+
+/** Factor de suavizado exponencial de un pasa-bajos de primer orden en `cutoff` Hz con paso `dt` s. */
+function smoothingAlpha(cutoff, dt) {
+  const tau = 1 / (TWO_PI * cutoff);
+  return 1 / (1 + tau / dt);
+}
+
+/**
+ * Filtro 1€ escalar (Casiez, Roussel y Vogel, CHI 2012): un pasa-bajos adaptativo cuyo corte
+ * crece con la velocidad (filtrada) — `cutoff = minCutoff + beta · |dx/dt|` — así quita el
+ * temblor en reposo (`minCutoff` bajo) y mantiene poco retraso en movimientos rápidos (`beta` más alto).
+ * Unidades: `minCutoff` y `dCutoff` en Hz, `beta` en 1/(unidad del valor), marcas de tiempo en segundos.
+ * Los valores no finitos pasan sin tocar el estado; una marca repetida o más vieja devuelve la
+ * última salida; sin marca de tiempo supone 30 Hz.
+ */
+class OneEuroFilter {
+  /**
+   * @param {{minCutoff?:number, beta?:number, dCutoff?:number}} [opts]
+   *   minCutoff (Hz, por defecto 1), beta (por defecto 0 = pasa-bajos simple), dCutoff (Hz, por defecto 1).
+   */
+  constructor({ minCutoff = 1, beta = 0, dCutoff = 1 } = {}) {
+    if (!(minCutoff > 0) || !(dCutoff > 0) || !(beta >= 0)) {
+      throw new RangeError('OneEuroFilter: minCutoff, dCutoff must be > 0 and beta >= 0');
+    }
+    /** @type {number} */ this.minCutoff = minCutoff;
+    /** @type {number} */ this.beta = beta;
+    /** @type {number} */ this.dCutoff = dCutoff;
+    this.reset();
+  }
+
+  /** Olvida la historia; la próxima muestra se devuelve sin cambios. */
+  reset() {
+    this._x = NaN;   // último valor filtrado
+    this._dx = 0;    // última derivada filtrada (unidades/s)
+    this._t = NaN;   // última marca de tiempo (s)
+    this._has = false;
+  }
+
+  /** Último valor filtrado (NaN antes de la primera muestra). @type {number} */
+  get value() {
+    return this._x;
+  }
+
+  /**
+   * Filtra una muestra.
+   * @param {number} value muestra cruda
+   * @param {number} [tSeconds] marca de tiempo en segundos (siempre creciente)
+   * @returns {number} valor filtrado
+   */
+  filter(value, tSeconds) {
+    if (!Number.isFinite(value)) return value;
+    const t = Number.isFinite(tSeconds) ? tSeconds : (this._has ? this._t + DEFAULT_DT : 0);
+    if (!this._has) {
+      this._x = value; this._dx = 0; this._t = t; this._has = true;
+      return value;
+    }
+    const dt = t - this._t;
+    if (!(dt > 0)) return this._x; // marca de tiempo repetida o desordenada
+    const dx = (value - this._x) / dt;
+    this._dx += smoothingAlpha(this.dCutoff, dt) * (dx - this._dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this._dx);
+    this._x += smoothingAlpha(cutoff, dt) * (value - this._x);
+    this._t = t;
+    return this._x;
+  }
+}
+
+/**
+ * Suaviza un PoseFrame por punto y por eje con filtros 1€: `lm` x,y,z (unidades de imagen
+ * normalizadas) y `world` x,y,z (metros) usan ajustes distintos. Los valores por defecto
+ * (`SKELETON_CONFIG.smoother`) están ajustados para MediaPipe a ~30 fps. Medido en
+ * `test/esqueleto.test.mjs`: en reposo divide el ruido por 2,7, y en una bajada de flexión
+ * (0,6 unidades/s) se arrastra 0,35 cuadros. Tras un hueco largo —la cámara se queda
+ * pegada— el paso de tiempo grande hace que el filtro siga el dato nuevo casi sin promediar
+ * con el viejo, que es lo que corresponde cuando ya hay poca información.
+ * `smooth()` nunca cambia su entrada; `visibility` y los demás campos pasan tal cual.
+ * Un `world` ausente (null) pasa tal cual y sus filtros no se tocan. Si el tiempo retrocede
+ * (clip nuevo, vuelta del demo) el suavizador se reinicia solo.
+ */
+class PoseSmoother {
+  /**
+   * @param {{lm?:{minCutoff?:number,beta?:number}, world?:{minCutoff?:number,beta?:number}, dCutoff?:number}} [opts]
+   */
+  constructor(opts = {}) {
+    const d = SKELETON_CONFIG.smoother;
+    const pick = (o, def) => ({ minCutoff: o?.minCutoff ?? def.minCutoff, beta: o?.beta ?? def.beta });
+    /** Ajustes vigentes. */
+    this.opts = { lm: pick(opts.lm, d.lm), world: pick(opts.world, d.world), dCutoff: opts.dCutoff ?? d.dCutoff };
+    this._lm = [];    // por índice de punto: [fx, fy, fz]
+    this._world = [];
+    this._lastT = NaN; // ms
+  }
+
+  /** Borra todo el estado de los filtros (llamar al empezar una sesión o clip nuevo). */
+  reset() {
+    this._lm.length = 0;
+    this._world.length = 0;
+    this._lastT = NaN;
+  }
+
+  /**
+   * Devuelve una copia suavizada de `frame` (`{ ...frame, lm: [...], world: [...] | null }`).
+   * @param {{t:number, lm:Array<object>, world?:Array<object>|null, aspect:number}} frame
+   * @returns {object} new PoseFrame
+   */
+  smooth(frame) {
+    if (!frame || typeof frame !== 'object') return frame;
+    let tMs = Number(frame.t);
+    if (Number.isFinite(tMs) && tMs < this._lastT) this.reset();
+    if (!Number.isFinite(tMs)) tMs = Number.isFinite(this._lastT) ? this._lastT + DEFAULT_DT * 1000 : 0;
+    const tSec = tMs / 1000;
+    const out = { ...frame };
+    if (Array.isArray(frame.lm)) out.lm = this._smoothList(frame.lm, this._lm, this.opts.lm, tSec);
+    if (Array.isArray(frame.world)) out.world = this._smoothList(frame.world, this._world, this.opts.world, tSec);
+    this._lastT = tMs;
+    return out;
+  }
+
+  /** @private */
+  _smoothList(list, bank, o, tSec) {
+    const out = new Array(list.length);
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p || typeof p !== 'object') { out[i] = p; continue; }
+      let f = bank[i];
+      if (!f) {
+        const fo = { minCutoff: o.minCutoff, beta: o.beta, dCutoff: this.opts.dCutoff };
+        f = bank[i] = [new OneEuroFilter(fo), new OneEuroFilter(fo), new OneEuroFilter(fo)];
+      }
+      const q = { ...p };
+      q.x = f[0].filter(p.x, tSec);
+      q.y = f[1].filter(p.y, tSec);
+      if (typeof p.z === 'number') q.z = f[2].filter(p.z, tSec);
+      out[i] = q;
+    }
+    return out;
+  }
+}
+
+/* Avisos en el cuerpo (29-nov, pedido de Elías): cuando la app corrige, la parte responsable se pone roja.
+   Casillas: 0 pelvis, 1/4 caderas, 2/5 rodillas, 3/6 tobillos, 7 columna, 8 tórax, 9 nariz, 10 cabeza,
+   11/14 hombros, 12/15 codos, 13/16 muñecas, 17-20 pies. */
+const ZONAS = Object.freeze({
+  brazos: Object.freeze([11, 12, 13, 14, 15, 16]),
+  piernas: Object.freeze([1, 2, 3, 4, 5, 6, 17, 18, 19, 20]),
+  tronco: Object.freeze([0, 1, 4, 7, 8]),
+  cabeza: Object.freeze([8, 9, 10]),
+});
+
+/** Zona del cuerpo que corresponde a un aviso del analizador (textos de EX_CONFIG.msg), o null. */
+function zonaDeAviso(msg, M) {
+  if (!msg || !M) return null;
+  if ([M.extend, M.lower, M.extendDown, M.extendUp, M.dipDepth, M.plankArms].includes(msg)) return 'brazos';
+  if ([M.depth, M.standUp, M.kneesStraight, M.noKick, M.noSwing].includes(msg)) return 'piernas';
+  if ([M.hipLow, M.hipHigh, M.raiseHip, M.lowerHip, M.standTall].includes(msg)) return 'tronco';
+  if (msg === M.chinOver) return 'cabeza';
+  return null;
+}
+
+/* Lado oculto (29-nov, pedido de Elías). De perfil, el brazo y la pierna del lado lejano quedan tapados y MediaPipe
+   los adivina: saltan y se doblan raro, y Vector se ve mal justo durante la evaluación. Si un lado se ve y el otro no,
+   el oculto se dibuja copiando el visible, desplazado lo mismo que su hombro o su cadera (de perfil los dos brazos y las
+   dos piernas van casi paralelos). Sigue tenue y punteado, porque es una estimación. Solo afecta el dibujo: la medición
+   ya usa el lado que mejor se ve. */
+const CADENAS_OCULTAS = Object.freeze([
+  // [ancla izquierda, ancla derecha, partes izquierdas, partes derechas] en índices BlazePose
+  [11, 12, [13, 15, 17, 19, 21], [14, 16, 18, 20, 22]],          // brazo: codo, muñeca, meñique, índice, pulgar
+  [23, 24, [25, 27, 29, 31], [26, 28, 30, 32]],                  // pierna: rodilla, tobillo, talón, punta del pie
+]);
+
+/** Copia de `lm` con el brazo y la pierna ocultos rehechos a partir del lado visible (ver arriba). */
+function completarLadoOculto(lm, minVis = SKELETON_CONFIG.minVisibility) {
+  if (!Array.isArray(lm) || lm.length < 33) return lm;
+  const vis = (i) => (lm[i] ? visOf(lm[i]) : 0);
+  const ok = (i) => lm[i] && Number.isFinite(lm[i].x) && Number.isFinite(lm[i].y);
+  const media = (ids) => ids.reduce((a, i) => a + vis(i), 0) / ids.length;
+  let out = lm;
+  for (const [al, ar, il, ir] of CADENAS_OCULTAS) {
+    const vl = media(il.slice(0, 2)), vr = media(ir.slice(0, 2));   // codo y muñeca / rodilla y tobillo deciden
+    let cerca, lejos, ac, aj;
+    if (vl >= minVis && vr < minVis) { cerca = il; lejos = ir; ac = al; aj = ar; }
+    else if (vr >= minVis && vl < minVis) { cerca = ir; lejos = il; ac = ar; aj = al; }
+    else continue;
+    if (!ok(ac) || !ok(aj)) continue;
+    const dx = lm[aj].x - lm[ac].x, dy = lm[aj].y - lm[ac].y;
+    const dz = Number.isFinite(lm[aj].z) && Number.isFinite(lm[ac].z) ? lm[aj].z - lm[ac].z : 0;
+    if (out === lm) out = lm.slice();
+    cerca.forEach((ic, k) => {
+      if (!ok(ic)) return;
+      const p = lm[ic], q = { ...p, x: p.x + dx, y: p.y + dy, visibility: Math.min(vis(lejos[k]), minVis * 0.99) };
+      if (Number.isFinite(p.z)) q.z = p.z + dz;
+      delete q.v;
+      out[lejos[k]] = q;
+    });
+  }
+  return out;
+}
+
+return { SKELETON_CONFIG, ZONAS, zonaDeAviso, completarLadoOculto, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, H36M_PARENTS, H_SIDE, TWO_PI, visOf, HI };
+})();
 // ---- dominio/nucleo.mjs ----
 __mods["dominio/nucleo"] = (() => {
 /* ====================================================================
@@ -1006,8 +1435,8 @@ function crearObjeto(tipo, opciones = {}) {
 
 return { llamar, crearObjeto };
 })();
-// ---- dominio/history.mjs ----
-__mods["dominio/history"] = (() => {
+// ---- dominio/historial.mjs ----
+__mods["dominio/historial"] = (() => {
 /* ====================================================================
    FitGram v0 — historial de evaluaciones.
 
@@ -1072,16 +1501,16 @@ function toCSV(history, order, describe = () => ({})) {
 return { removeResult, toCSV, noComparable, MAX_PER_TEST, CYCLE_DAYS, emptyHistory, trim, latestOf, latestMap,
   migrateStore, pushResult, bestOf, deltaOf, roundsOf, dueInfo, deltaText, sparkPoints };
 })();
-// ---- dominio/orientation.mjs ----
-__mods["dominio/orientation"] = (() => {
+// ---- dominio/orientacion.mjs ----
+__mods["dominio/orientacion"] = (() => {
 // FitGram, orientación (traído de fitgram-v1 de José, 2026-11-13): inclinación del teléfono -> dirección de la gravedad en
 //   la imagen de la cámara -> corrección de la pose. La lógica y los umbrales viven en el núcleo en Rust
 //   (nucleo/src/orientacion.rs); este archivo es la puerta de JS y guarda la explicación de las convenciones.
-// Recibe: muestras de deviceorientation/devicemotion (objetos simples que empuja sensors.mjs), el ángulo de pantalla y la
-//   cámara en uso, Joints sin corregir (skeleton.mjs#toJoints) para la estimación solo con imagen, y PoseFrames crudos.
+// Recibe: muestras de deviceorientation/devicemotion (objetos simples que empuja sensores.mjs), el ángulo de pantalla y la
+//   cámara en uso, Joints sin corregir (esqueleto.mjs#toJoints) para la estimación solo con imagen, y PoseFrames crudos.
 // Entrega: un `Tilt` (roll, pitch, gravedad `down` en ejes de imagen, confianza, marcas), un Tilt fusionado (sensor vs.
 //   postura inicial), un texto para la interfaz, y PoseFrames corregidos en que +y de la imagen (y del mundo) es la
-//   gravedad, que es lo que suponen todos los analizadores de exercises.mjs.
+//   gravedad, que es lo que suponen todos los analizadores de ejercicios.mjs.
 //
 // ---- Sistemas de referencia (todos dextrógiros) ------------------------------------------------------------------------------
 // APARATO (W3C DeviceOrientation §3.1): x = borde derecho de la pantalla en su orientación natural (vertical), y = borde
@@ -1124,7 +1553,7 @@ __mods["dominio/orientation"] = (() => {
 //     con CSS (https://lists.w3.org/Archives/Public/public-media-capture/2017Apr/0017.html). La app espeja solo lo que muestra.
 // (e) Sensores que faltan. Los navegadores de escritorio disparan los eventos una vez con campos null (norma §4/§6: "null
 //     si no se puede entregar"); un sensor cuenta como presente solo después de varias muestras numéricas. rotationRate
-//     va en grados/s. iOS necesita DeviceMotionEvent.requestPermission() dentro de un toque (lo hace sensors.mjs).
+//     va en grados/s. iOS necesita DeviceMotionEvent.requestPermission() dentro de un toque (lo hace sensores.mjs).
 // Como (a)-(c) igual pueden fallar en algún teléfono, aquí nada confía en una sola convención: la estimación con imagen
 // de createPoseLevelEstimator se mide en el mismo cuadro que se corrige, y fuseTilt la deja mandar sobre un sensor que no
 // coincide (en especial las firmas de ~90°/~180° de un ángulo de pantalla o un signo de aceleración equivocados).
@@ -1499,437 +1928,8 @@ function sostenida(test) {
 
 return { ORDER, BARRA, TODAS, COLORS, TESTS, END_TEXT, sostenida };
 })();
-// ---- dominio/skeleton.mjs ----
-__mods["dominio/skeleton"] = (() => {
-// FitGram v0 — src/skeleton.mjs
-//
-// Mapas de articulaciones (BlazePose 33 → Human3.6M 17 / COCO 17), PoseFrame → Joints, suavizado 1€,
-// el modelo de pose puro. El dibujo 2D está en ui/esqueleto-2d.mjs, el visor 3D en ui/vista-3d.mjs y el
-// elevador 2D→3D en infra/lifter.mjs.
-//
-// Reglas del módulo (CONTRACT.md): ES2022, sin dependencias, sin tocar el DOM al cargar el módulo,
-// funciona igual en Node 22 y en navegadores de celular.
-//
-// Convenciones de coordenadas en todo el archivo:
-// - `lm`    : coordenadas de imagen normalizadas, x,y en [0,1], y HACIA ABAJO, sin espejo (MediaPipe).
-// - `world` : metros, origen = centro de caderas, x a la derecha, y HACIA ABAJO, z profundidad (z menor = más cerca).
-// - el visor 3D usa por dentro un sistema con y HACIA ARRIBA: X = x, Y = -y, Z = -z (dextrógiro; la
-//   cámara de la vista "frente" está en +Z mirando hacia -Z, como la cámara del teléfono).
-
-/**
- * Constantes ajustables de skeleton.mjs, agrupadas y congeladas (CONTRACT: un objeto congelado por módulo).
- * - `headFactor`: coronilla ≈ centroOrejas + headFactor × (centroOrejas − tórax).
- * - `minVisibility`: bajo esto, articulaciones y huesos se dibujan tenues y punteados.
- * - `colors`: convención de captura de movimiento (izquierda del sujeto azul, derecha naranja, eje gris).
- * - `smoother`: valores por defecto de PoseSmoother (filtro 1€, Casiez 2012) ajustados para pose a ~30 fps.
- * - `draw2D` / `view3D`: estilos de dibujo (px de CSS salvo que se diga; tamaños 3D en metros).
- * - `lifter`: valores por defecto del elevador VideoPose3D.
- * @type {Readonly<object>}
- */
-const SKELETON_CONFIG = Object.freeze({
-  headFactor: 0.45,
-  minVisibility: 0.5,
-  colors: Object.freeze({ left: '#2F9BD3', right: '#E8613C', axial: '#8A96A3' }),
-  smoother: Object.freeze({
-    lm: Object.freeze({ minCutoff: 1.0, beta: 20 }),    // unidades de imagen normalizadas (velocidad en unidades/s)
-    world: Object.freeze({ minCutoff: 1.0, beta: 10 }), // metros (velocidad en m/s)
-    dCutoff: 1.0,
-  }),
-  draw2D: Object.freeze({
-    boneWidth: 4.5, outlineWidth: 1.25, outlineColor: 'rgba(8,12,18,0.72)',
-    jointRadius: 4, ringWidth: 1.5, ringColor: 'rgba(255,255,255,0.92)',
-    footWidthFactor: 0.7, fadedAlpha: 0.38, dash: 6,
-    highlightFactor: 2.0, angleRadius: 34, angleFill: 'rgba(255,255,255,0.32)',
-    labelFont: '700 {px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-    labelSize: 18, labelColor: '#FFFFFF', labelOutline: 'rgba(8,12,18,0.85)',
-  }),
-  view3D: Object.freeze({
-    fovDeg: 32,                 // campo visual en el lado más corto del canvas
-    near: 0.05, minDistance: 1.2, maxDistance: 12, minDepth: 0.6,
-    radiusDistance: 3.0,        // cámara a ≥ 3 radios del cuerpo del objetivo (limita la distorsión de perspectiva)
-    framing: 0.85,              // los extremos del cuerpo pueden llegar al 85 % de media vista
-    background: '#0E1318',
-    ankleHeight: 0.08, floorClearance: 0.03, // suelo = mín(tobillo más bajo − 8 cm, articulación más baja − 3 cm)
-    gridStep: 0.25, gridHalf: 2.0, gridAlphas: Object.freeze([0.28, 0.18, 0.10, 0.045]), gridRGB: '255,255,255',
-    spotAlpha: 0.08, shadowAlpha: 0.24,
-    boneRadius: 0.022, jointRadius: 0.03, headRadius: 0.1, minPx: 1.5, maxPx: 16, depthDarken: 0.5,
-    fadedAlpha: 0.35, outline: 'rgba(4,7,10,0.55)', ring: 'rgba(255,255,255,0.85)', gloss: 'rgba(255,255,255,0.22)',
-    easeSeconds: 0.18, followSeconds: 0.8, fitSeconds: 1.0, autoRotateSpeed: 0.35, // rad/s
-    dragPerSide: Math.PI,       // radianes de órbita por arrastre a lo ancho del lado más corto del canvas
-    pitchMin: -0.2, pitchMax: 1.5,
-    tapSlopPx: 10, tapMaxMs: 300, doubleTapMs: 350,
-  }),
-  lifter: Object.freeze({ receptiveField: 243, refHeight: 1000 }),
-});
-
-/**
- * Nombre de punto de MediaPipe BlazePose → índice (33 puntos; "l_" = la izquierda del sujeto).
- * @type {Readonly<Record<string, number>>}
- */
-const BP = Object.freeze({
-  nose: 0, l_eye_inner: 1, l_eye: 2, l_eye_outer: 3, r_eye_inner: 4, r_eye: 5, r_eye_outer: 6,
-  l_ear: 7, r_ear: 8, mouth_l: 9, mouth_r: 10, l_shoulder: 11, r_shoulder: 12,
-  l_elbow: 13, r_elbow: 14, l_wrist: 15, r_wrist: 16, l_pinky: 17, r_pinky: 18,
-  l_index: 19, r_index: 20, l_thumb: 21, r_thumb: 22, l_hip: 23, r_hip: 24,
-  l_knee: 25, r_knee: 26, l_ankle: 27, r_ankle: 28, l_heel: 29, r_heel: 30,
-  l_foot: 31, r_foot: 32,
-});
-
-const H36M_NAMES = Object.freeze([
-  'pelvis', 'r_hip', 'r_knee', 'r_ankle', 'l_hip', 'l_knee', 'l_ankle', 'spine', 'thorax',
-  'neck_nose', 'head', 'l_shoulder', 'l_elbow', 'l_wrist', 'r_shoulder', 'r_elbow', 'r_wrist',
-]);
-const H36M_PARENTS = Object.freeze([-1, 0, 1, 2, 0, 4, 5, 0, 7, 8, 9, 8, 11, 12, 8, 14, 15]);
-
-/**
- * Esqueleto Human3.6M de 17 articulaciones en el orden de VideoPose3D.
- * - `names[i]`, `parents[i]` (−1 para la raíz `pelvis`),
- * - `left` / `right`: índices de los miembros izquierdos/derechos del sujeto (joints_left/right de VideoPose3D),
- * - `bones`: 16 pares de índices `[padre, hijo]`.
- * @type {Readonly<{names: string[], parents: number[], left: number[], right: number[], bones: number[][]}>}
- */
-const H36M = Object.freeze({
-  names: H36M_NAMES,
-  parents: H36M_PARENTS,
-  left: Object.freeze([4, 5, 6, 11, 12, 13]),
-  right: Object.freeze([1, 2, 3, 14, 15, 16]),
-  bones: Object.freeze(H36M_PARENTS.flatMap((p, i) => (p >= 0 ? [Object.freeze([p, i])] : []))),
-});
-
-/**
- * Los 17 índices de BlazePose en el orden de puntos COCO (nariz, ojo i/d, oreja i/d, hombro i/d,
- * codo i/d, muñeca i/d, cadera i/d, rodilla i/d, tobillo i/d) — la entrada 2D de
- * `pretrained_h36m_detectron_coco.bin` de VideoPose3D (puntos COCO de Detectron).
- * @type {ReadonlyArray<number>}
- */
-const COCO17_FROM_BLAZEPOSE = Object.freeze([0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]);
-
-// Índice H36M por nombre, y el lado de dibujo ('left' | 'right' | 'axial') de cada articulación.
-const HI = Object.freeze(Object.fromEntries(H36M_NAMES.map((n, i) => [n, i])));
-const H_SIDE = Object.freeze(H36M_NAMES.map((_, i) =>
-  (H36M.left.includes(i) ? 'left' : H36M.right.includes(i) ? 'right' : 'axial')));
-
-// Nombres de articulaciones que entrega toJoints() (CONTRACT `Joints`).
-// Las orejas, las comisuras de la boca y los nudillos del índice y el meñique se agregaron para las pruebas con barra
-// (v1 de José, 26-nov-2026): la boca da el mentón de las dominadas y los nudillos, la línea de la barra.
-const JOINT_NAMES = Object.freeze([
-  'nose', 'l_ear', 'r_ear', 'mouth_l', 'mouth_r', 'l_shoulder', 'r_shoulder', 'l_elbow', 'r_elbow', 'l_wrist', 'r_wrist',
-  'l_index', 'r_index', 'l_pinky', 'r_pinky', 'l_hip', 'r_hip',
-  'l_knee', 'r_knee', 'l_ankle', 'r_ankle', 'l_heel', 'r_heel', 'l_foot', 'r_foot',
-]);
-
-/**
- * Convierte un PoseFrame en la estructura `Joints` que usa exercises.mjs.
- * - `j2[name] = { x: lm.x * aspect, y: lm.y, v }` (unidades de imagen corregidas por aspecto, y hacia abajo),
- * - `j3[name] = { x, y, z, v }` copiado de `frame.world` (metros, y hacia abajo) o `j3 = null`,
- * - `v = visibility ?? 1`. Los puntos que faltan quedan `{ x: NaN, y: NaN, (z: NaN), v: 0 }`.
- * @param {{t:number, lm:Array<object>, world?:Array<object>|null, aspect:number}} frame
- * @returns {{j2: Record<string, {x:number,y:number,v:number}>, j3: Record<string, {x:number,y:number,z:number,v:number}>|null, t:number}}
- */
-function toJoints(frame) {
-  const lm = frame && Array.isArray(frame.lm) ? frame.lm : null;
-  const world = frame && Array.isArray(frame.world) && frame.world.length ? frame.world : null;
-  const aspect = frame && Number.isFinite(frame.aspect) && frame.aspect > 0 ? frame.aspect : 1;
-  const j2 = {};
-  const j3 = world ? {} : null;
-  for (const name of JOINT_NAMES) {
-    const i = BP[name];
-    const p = lm ? lm[i] : null;
-    j2[name] = p ? { x: p.x * aspect, y: p.y, v: p.visibility ?? 1 } : { x: NaN, y: NaN, v: 0 };
-    if (j3) {
-      const q = world[i];
-      j3[name] = q ? { x: q.x, y: q.y, z: q.z, v: q.visibility ?? 1 } : { x: NaN, y: NaN, z: NaN, v: 0 };
-    }
-  }
-  return { j2, j3, t: frame ? frame.t : NaN };
-}
-
-// Receta de cada articulación H36M como suma ponderada de puntos BlazePose: [índices, pesos].
-const HEAD_K = SKELETON_CONFIG.headFactor;
-const H36M_RECIPE = Object.freeze([
-  [[23, 24], [0.5, 0.5]],                                         // 0 pelvis = centro de caderas
-  [[24], [1]], [[26], [1]], [[28], [1]],                          // 1-3 pierna derecha
-  [[23], [1]], [[25], [1]], [[27], [1]],                          // 4-6 pierna izquierda
-  [[23, 24, 11, 12], [0.25, 0.25, 0.25, 0.25]],                   // 7 columna = punto medio(pelvis, tórax)
-  [[11, 12], [0.5, 0.5]],                                         // 8 tórax = centro de hombros
-  [[0], [1]],                                                     // 9 neck_nose = nariz
-  [[7, 8, 11, 12], [(1 + HEAD_K) / 2, (1 + HEAD_K) / 2, -HEAD_K / 2, -HEAD_K / 2]], // 10 coronilla
-  [[11], [1]], [[13], [1]], [[15], [1]],                          // 11-13 brazo izquierdo
-  [[12], [1]], [[14], [1]], [[16], [1]],                          // 14-16 brazo derecho
-].map((r) => Object.freeze(r)));
-
-/** Visibilidad de un punto: `visibility` de MediaPipe, o un `v` ya convertido, si no 1. */
-function visOf(p) {
-  return p.visibility ?? p.v ?? 1;
-}
-
-/**
- * Convierte 33 puntos BlazePose (`lm` 2D o `world` 3D) en las 17 articulaciones Human3.6M.
- * Derivadas: pelvis = centro de caderas; tórax = centro de hombros; columna = punto medio pelvis–tórax;
- * neck_nose = nariz; cabeza (coronilla) = centroOrejas + 0,45 × (centroOrejas − tórax). Las demás van directo.
- * `z` se mantiene si todos los puntos que aportan tienen z numérica; `v` = visibilidad media de esos puntos.
- * Una articulación a la que le falta un punto queda `{ x: NaN, y: NaN, v: 0 }` (nunca lanza error).
- * @param {Array<{x:number,y:number,z?:number,visibility?:number,v?:number}>} points
- * @returns {Array<{x:number,y:number,z?:number,v:number}>} 17 puntos en orden H36M
- */
-function blazeposeToH36M(points) {
-  const out = new Array(17);
-  for (let j = 0; j < 17; j++) {
-    const [idx, w] = H36M_RECIPE[j];
-    let x = 0, y = 0, z = 0, v = 0, hasZ = true, ok = true;
-    for (let k = 0; k < idx.length; k++) {
-      const p = points ? points[idx[k]] : null;
-      if (!p) { ok = false; break; }
-      x += w[k] * p.x;
-      y += w[k] * p.y;
-      if (typeof p.z === 'number') z += w[k] * p.z; else hasZ = false;
-      v += visOf(p);
-    }
-    if (!ok) out[j] = { x: NaN, y: NaN, v: 0 };
-    else out[j] = hasZ ? { x, y, z, v: v / idx.length } : { x, y, v: v / idx.length };
-  }
-  return out;
-}
-
-function isPair(a) {
-  return a != null && typeof a[0] === 'number';
-}
-
-/**
- * Normalización de pantalla de VideoPose3D (`common/camera.py`): `X / w * 2 − [1, h / w]`, o sea x en
- * [0, w] → [−1, 1] e y escalada por el mismo factor (se mantiene la proporción, centro de la imagen → 0).
- * Acepta un arreglo de pares de píxeles `[x, y]` (devuelve un arreglo nuevo de pares) o un solo par.
- * @param {Array<number[]>|number[]} xyPixels
- * @param {number} w ancho de la imagen en píxeles
- * @param {number} h alto de la imagen en píxeles
- * @returns {Array<number[]>|number[]}
- */
-function normalizeScreenCoordinates(xyPixels, w, h) {
-  if (!(w > 0) || !(h > 0)) throw new RangeError('normalizeScreenCoordinates: w and h must be > 0');
-  const f = (p) => [p[0] / w * 2 - 1, p[1] / w * 2 - h / w];
-  return isPair(xyPixels) ? f(xyPixels) : Array.from(xyPixels, f);
-}
-
-/**
- * Inversa de {@link normalizeScreenCoordinates} (`image_coordinates` de VideoPose3D):
- * `(X + [1, h / w]) * w / 2`. Las mismas formas de entrada (arreglo de pares o un solo par).
- * @param {Array<number[]>|number[]} xyNorm
- * @param {number} w ancho de la imagen en píxeles
- * @param {number} h alto de la imagen en píxeles
- * @returns {Array<number[]>|number[]} coordenadas en píxeles
- */
-function imageCoordinates(xyNorm, w, h) {
-  if (!(w > 0) || !(h > 0)) throw new RangeError('imageCoordinates: w and h must be > 0');
-  const f = (p) => [(p[0] + 1) * w / 2, (p[1] + h / w) * w / 2];
-  return isPair(xyNorm) ? f(xyNorm) : Array.from(xyNorm, f);
-}
-
-// ───────────────────────────── Suavizado (filtro 1€) ─────────────────────────────
-
-const TWO_PI = 2 * Math.PI;
-const DEFAULT_DT = 1 / 30; // período de muestreo supuesto cuando no llega una marca de tiempo usable
-
-/** Factor de suavizado exponencial de un pasa-bajos de primer orden en `cutoff` Hz con paso `dt` s. */
-function smoothingAlpha(cutoff, dt) {
-  const tau = 1 / (TWO_PI * cutoff);
-  return 1 / (1 + tau / dt);
-}
-
-/**
- * Filtro 1€ escalar (Casiez, Roussel y Vogel, CHI 2012): un pasa-bajos adaptativo cuyo corte
- * crece con la velocidad (filtrada) — `cutoff = minCutoff + beta · |dx/dt|` — así quita el
- * temblor en reposo (`minCutoff` bajo) y mantiene poco retraso en movimientos rápidos (`beta` más alto).
- * Unidades: `minCutoff` y `dCutoff` en Hz, `beta` en 1/(unidad del valor), marcas de tiempo en segundos.
- * Los valores no finitos pasan sin tocar el estado; una marca repetida o más vieja devuelve la
- * última salida; sin marca de tiempo supone 30 Hz.
- */
-class OneEuroFilter {
-  /**
-   * @param {{minCutoff?:number, beta?:number, dCutoff?:number}} [opts]
-   *   minCutoff (Hz, por defecto 1), beta (por defecto 0 = pasa-bajos simple), dCutoff (Hz, por defecto 1).
-   */
-  constructor({ minCutoff = 1, beta = 0, dCutoff = 1 } = {}) {
-    if (!(minCutoff > 0) || !(dCutoff > 0) || !(beta >= 0)) {
-      throw new RangeError('OneEuroFilter: minCutoff, dCutoff must be > 0 and beta >= 0');
-    }
-    /** @type {number} */ this.minCutoff = minCutoff;
-    /** @type {number} */ this.beta = beta;
-    /** @type {number} */ this.dCutoff = dCutoff;
-    this.reset();
-  }
-
-  /** Olvida la historia; la próxima muestra se devuelve sin cambios. */
-  reset() {
-    this._x = NaN;   // último valor filtrado
-    this._dx = 0;    // última derivada filtrada (unidades/s)
-    this._t = NaN;   // última marca de tiempo (s)
-    this._has = false;
-  }
-
-  /** Último valor filtrado (NaN antes de la primera muestra). @type {number} */
-  get value() {
-    return this._x;
-  }
-
-  /**
-   * Filtra una muestra.
-   * @param {number} value muestra cruda
-   * @param {number} [tSeconds] marca de tiempo en segundos (siempre creciente)
-   * @returns {number} valor filtrado
-   */
-  filter(value, tSeconds) {
-    if (!Number.isFinite(value)) return value;
-    const t = Number.isFinite(tSeconds) ? tSeconds : (this._has ? this._t + DEFAULT_DT : 0);
-    if (!this._has) {
-      this._x = value; this._dx = 0; this._t = t; this._has = true;
-      return value;
-    }
-    const dt = t - this._t;
-    if (!(dt > 0)) return this._x; // marca de tiempo repetida o desordenada
-    const dx = (value - this._x) / dt;
-    this._dx += smoothingAlpha(this.dCutoff, dt) * (dx - this._dx);
-    const cutoff = this.minCutoff + this.beta * Math.abs(this._dx);
-    this._x += smoothingAlpha(cutoff, dt) * (value - this._x);
-    this._t = t;
-    return this._x;
-  }
-}
-
-/**
- * Suaviza un PoseFrame por punto y por eje con filtros 1€: `lm` x,y,z (unidades de imagen
- * normalizadas) y `world` x,y,z (metros) usan ajustes distintos. Los valores por defecto
- * (`SKELETON_CONFIG.smoother`) están ajustados para MediaPipe a ~30 fps. Medido en
- * `test/esqueleto.test.mjs`: en reposo divide el ruido por 2,7, y en una bajada de flexión
- * (0,6 unidades/s) se arrastra 0,35 cuadros. Tras un hueco largo —la cámara se queda
- * pegada— el paso de tiempo grande hace que el filtro siga el dato nuevo casi sin promediar
- * con el viejo, que es lo que corresponde cuando ya hay poca información.
- * `smooth()` nunca cambia su entrada; `visibility` y los demás campos pasan tal cual.
- * Un `world` ausente (null) pasa tal cual y sus filtros no se tocan. Si el tiempo retrocede
- * (clip nuevo, vuelta del demo) el suavizador se reinicia solo.
- */
-class PoseSmoother {
-  /**
-   * @param {{lm?:{minCutoff?:number,beta?:number}, world?:{minCutoff?:number,beta?:number}, dCutoff?:number}} [opts]
-   */
-  constructor(opts = {}) {
-    const d = SKELETON_CONFIG.smoother;
-    const pick = (o, def) => ({ minCutoff: o?.minCutoff ?? def.minCutoff, beta: o?.beta ?? def.beta });
-    /** Ajustes vigentes. */
-    this.opts = { lm: pick(opts.lm, d.lm), world: pick(opts.world, d.world), dCutoff: opts.dCutoff ?? d.dCutoff };
-    this._lm = [];    // por índice de punto: [fx, fy, fz]
-    this._world = [];
-    this._lastT = NaN; // ms
-  }
-
-  /** Borra todo el estado de los filtros (llamar al empezar una sesión o clip nuevo). */
-  reset() {
-    this._lm.length = 0;
-    this._world.length = 0;
-    this._lastT = NaN;
-  }
-
-  /**
-   * Devuelve una copia suavizada de `frame` (`{ ...frame, lm: [...], world: [...] | null }`).
-   * @param {{t:number, lm:Array<object>, world?:Array<object>|null, aspect:number}} frame
-   * @returns {object} new PoseFrame
-   */
-  smooth(frame) {
-    if (!frame || typeof frame !== 'object') return frame;
-    let tMs = Number(frame.t);
-    if (Number.isFinite(tMs) && tMs < this._lastT) this.reset();
-    if (!Number.isFinite(tMs)) tMs = Number.isFinite(this._lastT) ? this._lastT + DEFAULT_DT * 1000 : 0;
-    const tSec = tMs / 1000;
-    const out = { ...frame };
-    if (Array.isArray(frame.lm)) out.lm = this._smoothList(frame.lm, this._lm, this.opts.lm, tSec);
-    if (Array.isArray(frame.world)) out.world = this._smoothList(frame.world, this._world, this.opts.world, tSec);
-    this._lastT = tMs;
-    return out;
-  }
-
-  /** @private */
-  _smoothList(list, bank, o, tSec) {
-    const out = new Array(list.length);
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      if (!p || typeof p !== 'object') { out[i] = p; continue; }
-      let f = bank[i];
-      if (!f) {
-        const fo = { minCutoff: o.minCutoff, beta: o.beta, dCutoff: this.opts.dCutoff };
-        f = bank[i] = [new OneEuroFilter(fo), new OneEuroFilter(fo), new OneEuroFilter(fo)];
-      }
-      const q = { ...p };
-      q.x = f[0].filter(p.x, tSec);
-      q.y = f[1].filter(p.y, tSec);
-      if (typeof p.z === 'number') q.z = f[2].filter(p.z, tSec);
-      out[i] = q;
-    }
-    return out;
-  }
-}
-
-/* Avisos en el cuerpo (29-nov, pedido de Elías): cuando la app corrige, la parte responsable se pone roja.
-   Casillas: 0 pelvis, 1/4 caderas, 2/5 rodillas, 3/6 tobillos, 7 columna, 8 tórax, 9 nariz, 10 cabeza,
-   11/14 hombros, 12/15 codos, 13/16 muñecas, 17-20 pies. */
-const ZONAS = Object.freeze({
-  brazos: Object.freeze([11, 12, 13, 14, 15, 16]),
-  piernas: Object.freeze([1, 2, 3, 4, 5, 6, 17, 18, 19, 20]),
-  tronco: Object.freeze([0, 1, 4, 7, 8]),
-  cabeza: Object.freeze([8, 9, 10]),
-});
-
-/** Zona del cuerpo que corresponde a un aviso del analizador (textos de EX_CONFIG.msg), o null. */
-function zonaDeAviso(msg, M) {
-  if (!msg || !M) return null;
-  if ([M.extend, M.lower, M.extendDown, M.extendUp, M.dipDepth, M.plankArms].includes(msg)) return 'brazos';
-  if ([M.depth, M.standUp, M.kneesStraight, M.noKick, M.noSwing].includes(msg)) return 'piernas';
-  if ([M.hipLow, M.hipHigh, M.raiseHip, M.lowerHip, M.standTall].includes(msg)) return 'tronco';
-  if (msg === M.chinOver) return 'cabeza';
-  return null;
-}
-
-/* Lado oculto (29-nov, pedido de Elías). De perfil, el brazo y la pierna del lado lejano quedan tapados y MediaPipe
-   los adivina: saltan y se doblan raro, y Vector se ve mal justo durante la evaluación. Si un lado se ve y el otro no,
-   el oculto se dibuja copiando el visible, desplazado lo mismo que su hombro o su cadera (de perfil los dos brazos y las
-   dos piernas van casi paralelos). Sigue tenue y punteado, porque es una estimación. Solo afecta el dibujo: la medición
-   ya usa el lado que mejor se ve. */
-const CADENAS_OCULTAS = Object.freeze([
-  // [ancla izquierda, ancla derecha, partes izquierdas, partes derechas] en índices BlazePose
-  [11, 12, [13, 15, 17, 19, 21], [14, 16, 18, 20, 22]],          // brazo: codo, muñeca, meñique, índice, pulgar
-  [23, 24, [25, 27, 29, 31], [26, 28, 30, 32]],                  // pierna: rodilla, tobillo, talón, punta del pie
-]);
-
-/** Copia de `lm` con el brazo y la pierna ocultos rehechos a partir del lado visible (ver arriba). */
-function completarLadoOculto(lm, minVis = SKELETON_CONFIG.minVisibility) {
-  if (!Array.isArray(lm) || lm.length < 33) return lm;
-  const vis = (i) => (lm[i] ? visOf(lm[i]) : 0);
-  const ok = (i) => lm[i] && Number.isFinite(lm[i].x) && Number.isFinite(lm[i].y);
-  const media = (ids) => ids.reduce((a, i) => a + vis(i), 0) / ids.length;
-  let out = lm;
-  for (const [al, ar, il, ir] of CADENAS_OCULTAS) {
-    const vl = media(il.slice(0, 2)), vr = media(ir.slice(0, 2));   // codo y muñeca / rodilla y tobillo deciden
-    let cerca, lejos, ac, aj;
-    if (vl >= minVis && vr < minVis) { cerca = il; lejos = ir; ac = al; aj = ar; }
-    else if (vr >= minVis && vl < minVis) { cerca = ir; lejos = il; ac = ar; aj = al; }
-    else continue;
-    if (!ok(ac) || !ok(aj)) continue;
-    const dx = lm[aj].x - lm[ac].x, dy = lm[aj].y - lm[ac].y;
-    const dz = Number.isFinite(lm[aj].z) && Number.isFinite(lm[ac].z) ? lm[aj].z - lm[ac].z : 0;
-    if (out === lm) out = lm.slice();
-    cerca.forEach((ic, k) => {
-      if (!ok(ic)) return;
-      const p = lm[ic], q = { ...p, x: p.x + dx, y: p.y + dy, visibility: Math.min(vis(lejos[k]), minVis * 0.99) };
-      if (Number.isFinite(p.z)) q.z = p.z + dz;
-      delete q.v;
-      out[lejos[k]] = q;
-    });
-  }
-  return out;
-}
-
-return { SKELETON_CONFIG, ZONAS, zonaDeAviso, completarLadoOculto, BP, H36M, COCO17_FROM_BLAZEPOSE, toJoints, blazeposeToH36M, normalizeScreenCoordinates, imageCoordinates, OneEuroFilter, PoseSmoother, H36M_PARENTS, H_SIDE, TWO_PI, visOf, HI };
-})();
-// ---- dominio/validation.mjs ----
-__mods["dominio/validation"] = (() => {
+// ---- dominio/validacion.mjs ----
+__mods["dominio/validacion"] = (() => {
 /* ====================================================================
    FitGram v0 — modo validación.
 
@@ -2955,17 +2955,17 @@ function pausaEntreDetecciones(ms, { lentoMs = 40, respiro = 1.1, maxMs = 150, m
 
 return { CFG, MP_VERSION, URLS, fetchBytes, fetchModel, Engine, pausaEntreDetecciones };
 })();
-// ---- infra/sensors.mjs ----
-__mods["infra/sensors"] = (() => {
-// FitGram — src/sensors.mjs (traído de fitgram-v1 de Jose) · the phone's motion sensors (DOM layer, no DOM access at module top level).
+// ---- infra/sensores.mjs ----
+__mods["infra/sensores"] = (() => {
+// FitGram — src/infra/sensores.mjs (traído de fitgram-v1 de Jose) · the phone's motion sensors (DOM layer, no DOM access at module top level).
 // Responsabilidad: pide el permiso de movimiento en iOS (dentro del toque de la persona), escucha deviceorientation y
 //   devicemotion, mantiene al estimador de inclinación al tanto del ángulo de pantalla y la cámara en uso, y prueba qué
 //   sensores existen para el diagnóstico de Ajustes.
-// Entradas: eventos del navegador; un estimador de orientation.mjs#createTiltEstimator. Los tiempos de los eventos usan
+// Entradas: eventos del navegador; un estimador de orientacion.mjs#createTiltEstimator. Los tiempos de los eventos usan
 //   performance.now(), el mismo reloj de las llamadas state(now) del corredor de pruebas.
 // Salidas: el objeto único Sensors (requestPermission, start, setFacing, stop, probe).
 
-const { createTiltEstimator, resolveScreenAngle } = __mods["dominio/orientation"];
+const { createTiltEstimator, resolveScreenAngle } = __mods["dominio/orientacion"];
 
 const xyz = (v) => (v && v.x != null && v.y != null && v.z != null ? { x: v.x, y: v.y, z: v.z } : null);
 
@@ -3290,7 +3290,7 @@ __mods["aplicacion/estado"] = (() => {
    En modo stand (S.stand) no se escriben los datos: el teléfono es prestado.
    ==================================================================== */
 
-const Hist = __mods["dominio/history"];
+const Hist = __mods["dominio/historial"];
 
 const CLAVES = Object.freeze({ datos: 'fitgram.v0', arbol: 'fitgram-arbol-v1', arbolEn: 'fitgram-arbol-en' });
 
@@ -3359,8 +3359,8 @@ function crearEstado(almacen, pruebas) {
 
 return { crearEstado, CLAVES, AJUSTES_DE_FABRICA };
 })();
-// ---- dominio/norms.mjs ----
-__mods["dominio/norms"] = (() => {
+// ---- dominio/baremos.mjs ----
+__mods["dominio/baremos"] = (() => {
 // FitGram v0 — baremos y clasificación para edades de 18 a 30 años (ampliado desde 18–21 con fitgram-v1 de José).
 // Push-ups: CSEP/ACSM · Squats: ACE (Mackenzie 2005) · Plank: Strand et al. (2014).
 // Cada tabla vale solo con su propio protocolo (ver NORMS[test].protocol).
@@ -3419,11 +3419,11 @@ return { NORMS, AGE_RANGE, coversAge, ageBandPushups, ageBandSquats, classifyPus
 // ---- dominio/clasificacion.mjs ----
 __mods["dominio/clasificacion"] = (() => {
 /* ====================================================================
-   FitGram — clasificación de un resultado contra los baremos (norms.mjs).
+   FitGram — clasificación de un resultado contra los baremos (baremos.mjs).
    Puro: recibe el perfil, no lo lee del estado.
    ==================================================================== */
 
-const { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips } = __mods["dominio/norms"];
+const { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips } = __mods["dominio/baremos"];
 
 /** La categoría de `value` en la prueba `test` para `profile` ({ age, sex }); null si la prueba no tiene baremo. */
 function clasificar(test, value, profile) {
@@ -3767,7 +3767,7 @@ __mods["ui/demo"] = (() => {
    FitGram — datos de demostración (tres evaluaciones de ejemplo).
    ==================================================================== */
 
-const Hist = __mods["dominio/history"];
+const Hist = __mods["dominio/historial"];
 const { ORDER } = __mods["dominio/pruebas"];
 const { S } = __mods["ui/contexto"];
 
@@ -3806,8 +3806,8 @@ __mods["ui/avance"] = (() => {
    gráficos pequeños y el resumen de evaluaciones del perfil.
    ==================================================================== */
 
-const Hist = __mods["dominio/history"];
-const { fitnessProfile } = __mods["dominio/norms"];
+const Hist = __mods["dominio/historial"];
+const { fitnessProfile } = __mods["dominio/baremos"];
 const { ORDER, TESTS } = __mods["dominio/pruebas"];
 const { S, classify } = __mods["ui/contexto"];
 const { DEMO_WARN, hasDemoData } = __mods["ui/demo"];
@@ -3963,14 +3963,14 @@ __mods["ui/bienvenida"] = (() => {
    FitGram — pantalla de bienvenida (edad y sexo).
    ==================================================================== */
 
-const { AGE_RANGE, coversAge } = __mods["dominio/norms"];
+const { AGE_RANGE, coversAge } = __mods["dominio/baremos"];
 const { S } = __mods["ui/contexto"];
 const { $ } = __mods["ui/utiles"];
 
 function renderOnb() {
   const ages = $('age-pills');
   ages.innerHTML = '';
-  // El rango sale de un solo lugar (AGE_RANGE en norms.mjs): botones y textos lo leen de ahí.
+  // El rango sale de un solo lugar (AGE_RANGE en baremos.mjs): botones y textos lo leen de ahí.
   for (const el of document.querySelectorAll('.age-range')) el.textContent = `${AGE_RANGE.min} a ${AGE_RANGE.max}`;
   for (let a = AGE_RANGE.min; a <= AGE_RANGE.max; a++) {
     const b = document.createElement('button');
@@ -4184,120 +4184,11 @@ function cameraErrorMessage(e, { secure = true } = {}) {
 
 return { CAMERA_ERROR_NAMES, esErrorDeCamara, cameraErrorMessage };
 })();
-// ---- dominio/estabilizar.mjs ----
-__mods["dominio/estabilizar"] = (() => {
-/* ====================================================================
-   FitGram — estabilizar el dibujo cuando una parte del cuerpo no se ve
-   (27-nov-2026, videos de David).
-
-   Cuando MediaPipe pierde un punto (el brazo tapado por el cuerpo en el fondo
-   de la flexión, una mano que sale del cuadro), igual entrega una posición
-   adivinada que salta de un lado a otro, y el monito "actúa raro". Aquí, si
-   un punto se ve poco, se dibuja donde estaba la última vez que se vio bien,
-   relativo a la cadera (así sigue a la persona si se mueve), durante un rato
-   corto. Si pasa más tiempo sin verse, se deja de inventar y queda como
-   llegó: tenue y punteado en el dibujo, como siempre.
-
-   SOLO para lo que se dibuja (esqueleto sobre la imagen, vista 3D y la
-   animación 3D que se guarda). El conteo no pasa por aquí: los analizadores
-   tienen sus propias reglas para lo que no se ve, y la huella de las reglas
-   no cambia.
-
-   La lógica vive en el núcleo en Rust (nucleo/src/estabilizar.rs); aquí se
-   pasan los puntos en binario y se arman los objetos de vuelta.
-   ==================================================================== */
-
-const { crearObjeto } = __mods["dominio/nucleo"];
-
-const ESTAB_CONFIG = Object.freeze({
-  visMin: 0.5,        // bajo esta visibilidad el punto se considera "no visto"
-  holdMs: 700,        // cuánto rato se sostiene la última posición buena
-  visSostenido: 0.45, // visibilidad con que se dibuja el punto sostenido (tenue, para que se note que no se ve)
-});
-
-const P = 5; // [presente, x, y, z, visibilidad] por punto
-const num = (v) => (typeof v === 'number' ? v : NaN);
-const visDe = (p) => (p ? (p.visibility ?? p.v ?? 1) : 0);
-
-/** Escribe una lista de puntos en el búfer desde `ini`. `zFn` decide cómo va z. */
-function poner(b, ini, pts, zFn) {
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i], k = ini + i * P;
-    if (!p) { b[k] = 0; b[k + 1] = b[k + 2] = b[k + 3] = b[k + 4] = NaN; continue; }
-    b[k] = 1; b[k + 1] = num(p.x); b[k + 2] = num(p.y); b[k + 3] = zFn(p); b[k + 4] = Number(visDe(p));
-  }
-}
-
-/**
- * Crea un estabilizador para una serie de cuadros (uno por prueba; se reinicia solo si el tiempo retrocede).
- * @returns {{aplicar: (frame: object) => object, reiniciar: () => void}}
- */
-function crearEstabilizador(cfg = ESTAB_CONFIG) {
-  const o = crearObjeto('estabilizar.estabilizador', cfg);
-  const z = (p) => num(p.z);
-  /** Arma la capa de vuelta: los puntos sostenidos son copias con la posición guardada. */
-  const sacar = (b, ini, pts) => pts.map((p, i) => {
-    const k = ini + i * P;
-    if (b[k] !== 2) return p;
-    const q = { ...p, x: b[k + 1], y: b[k + 2], z: b[k + 3] };
-    if ('visibility' in p || !('v' in p)) q.visibility = b[k + 4];
-    else q.v = b[k + 4];
-    return q;
-  });
-  return {
-    aplicar(frame) {
-      if (!frame) return frame;
-      const lm = Array.isArray(frame.lm) ? frame.lm : null, w = Array.isArray(frame.world) ? frame.world : null;
-      const nl = lm ? lm.length : 0, nw = w ? w.length : 0, n = 3 + (nl + nw) * P;
-      const b = o.bufer(n);
-      b[0] = typeof frame.t === 'number' && Number.isFinite(frame.t) ? frame.t : NaN;
-      b[1] = lm ? nl : -1; b[2] = w ? nw : -1;
-      if (lm) poner(b, 3, lm, z);
-      if (w) poner(b, 3 + nl * P, w, z);
-      const r = o.cuadro(n);
-      return { ...frame, lm: lm ? sacar(r, 3, lm) : frame.lm, world: w ? sacar(r, 3 + nl * P, w) : frame.world };
-    },
-    reiniciar() { o.llamar('reiniciar'); },
-    soltar() { o.soltar(); },
-  };
-}
-
-const LARGOS_CONFIG = Object.freeze({ visMin: 0.5, ventana: 150, minMuestras: 8 });
-
-/**
- * Largos de hueso fijos en el 3D (29-nov-2026): se aprende la mediana de cada hueso
- * y se rehace el esqueleto desde la pelvis conservando la dirección de cada hueso.
- * @returns {{aplicar: (pts: Array<{x,y,z,v}>) => Array<{x,y,z,v}>, largos: () => Array<number|null>, reiniciar: () => void}}
- */
-function crearLargosFijos(cfg = LARGOS_CONFIG) {
-  const o = crearObjeto('estabilizar.largos', cfg);
-  const z = (p) => num(p.z || 0);
-  return {
-    aplicar(pts) {
-      if (!Array.isArray(pts) || pts.length < 17) return pts;
-      const n = 1 + pts.length * P, b = o.bufer(n);
-      b[0] = pts.length;
-      poner(b, 1, pts, z);
-      const r = o.cuadro(n);
-      return pts.map((p, i) => {
-        if (!p) return p;
-        const k = 1 + i * P;
-        return r[k] === 2 ? { ...p, x: r[k + 1], y: r[k + 2], z: r[k + 3] } : { ...p };
-      });
-    },
-    largos() { return o.llamar('largos'); },
-    reiniciar() { o.llamar('reiniciar'); },
-    soltar() { o.soltar(); },
-  };
-}
-
-return { ESTAB_CONFIG, crearEstabilizador, LARGOS_CONFIG, crearLargosFijos };
-})();
-// ---- dominio/exercises.mjs ----
-__mods["dominio/exercises"] = (() => {
+// ---- dominio/ejercicios.mjs ----
+__mods["dominio/ejercicios"] = (() => {
 // FitGram, analizadores de ejercicios: flexiones (CSEP), sentadillas (ACE), plancha en antebrazos (Strand 2014),
 // dominadas y fondos. El conteo vive en el núcleo en Rust (nucleo/src/ejercicios/, con la explicación de cada
-// umbral); este archivo es la puerta de JS. Entrada = Joints de skeleton.mjs#toJoints: j2 en unidades de imagen
+// umbral); este archivo es la puerta de JS. Entrada = Joints de esqueleto.mjs#toJoints: j2 en unidades de imagen
 // corregidas por aspecto (y HACIA ABAJO = gravedad), j3 en metros (y hacia abajo) o null, t en ms. Salida =
 // AnalyzerState (ver CONTRACT.md).
 const { llamar, crearObjeto } = __mods["dominio/nucleo"];
@@ -4337,7 +4228,7 @@ const NB = 4 + 2 * PUNTOS.length * 5;
 const numero = (v) => (typeof v === 'number' ? v : NaN);
 
 /**
- * Crea el analizador de una prueba. Los cuadros llegan como `Joints` (skeleton.mjs#toJoints); los tiempos en ms del reloj de los cuadros.
+ * Crea el analizador de una prueba. Los cuadros llegan como `Joints` (esqueleto.mjs#toJoints); los tiempos en ms del reloj de los cuadros.
  *  - `check(joints)` -> `{ ok, msg }`: ¿está bien la posición inicial? (se llama en cada cuadro antes de la prueba)
  *  - `start(t)`: la prueba parte ahora (flexiones/sentadillas: fase 'active' + evento 'start'; plancha: fase 'waiting' hasta
  *    sostener la posición 1 s, luego 'active' con el reloj contado desde el inicio de ese segundo)
@@ -4484,7 +4375,7 @@ function vistaDeFrente(j2) {
  * Qué falta para que la app te vea, en palabras: "No veo tus tobillos: aléjate un poco o baja el teléfono".
  * Mira las articulaciones clave de la prueba en el lado que mejor se ve. Solo arma el texto del aviso: no decide
  * nada del conteo (no está en la huella de las reglas). Devuelve null si no falta ninguna.
- * @param {object} jn Joints (skeleton.mjs#toJoints)
+ * @param {object} jn Joints (esqueleto.mjs#toJoints)
  * @param {'pushup'|'squat'|'plank'} test
  * @param {'toes'|'knees'} [variant]
  * @returns {string|null}
@@ -4509,6 +4400,115 @@ function queFalta(jn, test, variant = 'toes') {
 
 return { EX_CONFIG, createAnalyzer, huellaDe, normalizarCodigo, codigoDeConteo, vistaDeFrente, queFalta };
 })();
+// ---- dominio/estabilizar.mjs ----
+__mods["dominio/estabilizar"] = (() => {
+/* ====================================================================
+   FitGram — estabilizar el dibujo cuando una parte del cuerpo no se ve
+   (27-nov-2026, videos de David).
+
+   Cuando MediaPipe pierde un punto (el brazo tapado por el cuerpo en el fondo
+   de la flexión, una mano que sale del cuadro), igual entrega una posición
+   adivinada que salta de un lado a otro, y el monito "actúa raro". Aquí, si
+   un punto se ve poco, se dibuja donde estaba la última vez que se vio bien,
+   relativo a la cadera (así sigue a la persona si se mueve), durante un rato
+   corto. Si pasa más tiempo sin verse, se deja de inventar y queda como
+   llegó: tenue y punteado en el dibujo, como siempre.
+
+   SOLO para lo que se dibuja (esqueleto sobre la imagen, vista 3D y la
+   animación 3D que se guarda). El conteo no pasa por aquí: los analizadores
+   tienen sus propias reglas para lo que no se ve, y la huella de las reglas
+   no cambia.
+
+   La lógica vive en el núcleo en Rust (nucleo/src/estabilizar.rs); aquí se
+   pasan los puntos en binario y se arman los objetos de vuelta.
+   ==================================================================== */
+
+const { crearObjeto } = __mods["dominio/nucleo"];
+
+const ESTAB_CONFIG = Object.freeze({
+  visMin: 0.5,        // bajo esta visibilidad el punto se considera "no visto"
+  holdMs: 700,        // cuánto rato se sostiene la última posición buena
+  visSostenido: 0.45, // visibilidad con que se dibuja el punto sostenido (tenue, para que se note que no se ve)
+});
+
+const P = 5; // [presente, x, y, z, visibilidad] por punto
+const num = (v) => (typeof v === 'number' ? v : NaN);
+const visDe = (p) => (p ? (p.visibility ?? p.v ?? 1) : 0);
+
+/** Escribe una lista de puntos en el búfer desde `ini`. `zFn` decide cómo va z. */
+function poner(b, ini, pts, zFn) {
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], k = ini + i * P;
+    if (!p) { b[k] = 0; b[k + 1] = b[k + 2] = b[k + 3] = b[k + 4] = NaN; continue; }
+    b[k] = 1; b[k + 1] = num(p.x); b[k + 2] = num(p.y); b[k + 3] = zFn(p); b[k + 4] = Number(visDe(p));
+  }
+}
+
+/**
+ * Crea un estabilizador para una serie de cuadros (uno por prueba; se reinicia solo si el tiempo retrocede).
+ * @returns {{aplicar: (frame: object) => object, reiniciar: () => void}}
+ */
+function crearEstabilizador(cfg = ESTAB_CONFIG) {
+  const o = crearObjeto('estabilizar.estabilizador', cfg);
+  const z = (p) => num(p.z);
+  /** Arma la capa de vuelta: los puntos sostenidos son copias con la posición guardada. */
+  const sacar = (b, ini, pts) => pts.map((p, i) => {
+    const k = ini + i * P;
+    if (b[k] !== 2) return p;
+    const q = { ...p, x: b[k + 1], y: b[k + 2], z: b[k + 3] };
+    if ('visibility' in p || !('v' in p)) q.visibility = b[k + 4];
+    else q.v = b[k + 4];
+    return q;
+  });
+  return {
+    aplicar(frame) {
+      if (!frame) return frame;
+      const lm = Array.isArray(frame.lm) ? frame.lm : null, w = Array.isArray(frame.world) ? frame.world : null;
+      const nl = lm ? lm.length : 0, nw = w ? w.length : 0, n = 3 + (nl + nw) * P;
+      const b = o.bufer(n);
+      b[0] = typeof frame.t === 'number' && Number.isFinite(frame.t) ? frame.t : NaN;
+      b[1] = lm ? nl : -1; b[2] = w ? nw : -1;
+      if (lm) poner(b, 3, lm, z);
+      if (w) poner(b, 3 + nl * P, w, z);
+      const r = o.cuadro(n);
+      return { ...frame, lm: lm ? sacar(r, 3, lm) : frame.lm, world: w ? sacar(r, 3 + nl * P, w) : frame.world };
+    },
+    reiniciar() { o.llamar('reiniciar'); },
+    soltar() { o.soltar(); },
+  };
+}
+
+const LARGOS_CONFIG = Object.freeze({ visMin: 0.5, ventana: 150, minMuestras: 8 });
+
+/**
+ * Largos de hueso fijos en el 3D (29-nov-2026): se aprende la mediana de cada hueso
+ * y se rehace el esqueleto desde la pelvis conservando la dirección de cada hueso.
+ * @returns {{aplicar: (pts: Array<{x,y,z,v}>) => Array<{x,y,z,v}>, largos: () => Array<number|null>, reiniciar: () => void}}
+ */
+function crearLargosFijos(cfg = LARGOS_CONFIG) {
+  const o = crearObjeto('estabilizar.largos', cfg);
+  const z = (p) => num(p.z || 0);
+  return {
+    aplicar(pts) {
+      if (!Array.isArray(pts) || pts.length < 17) return pts;
+      const n = 1 + pts.length * P, b = o.bufer(n);
+      b[0] = pts.length;
+      poner(b, 1, pts, z);
+      const r = o.cuadro(n);
+      return pts.map((p, i) => {
+        if (!p) return p;
+        const k = 1 + i * P;
+        return r[k] === 2 ? { ...p, x: r[k + 1], y: r[k + 2], z: r[k + 3] } : { ...p };
+      });
+    },
+    largos() { return o.llamar('largos'); },
+    reiniciar() { o.llamar('reiniciar'); },
+    soltar() { o.soltar(); },
+  };
+}
+
+return { ESTAB_CONFIG, crearEstabilizador, LARGOS_CONFIG, crearLargosFijos };
+})();
 // ---- dominio/recorrido.mjs ----
 __mods["dominio/recorrido"] = (() => {
 /* ====================================================================
@@ -4527,7 +4527,7 @@ __mods["dominio/recorrido"] = (() => {
    la otra se juzga por el mentón).
    ==================================================================== */
 
-const { EX_CONFIG } = __mods["dominio/exercises"];
+const { EX_CONFIG } = __mods["dominio/ejercicios"];
 
 const { llamar, crearObjeto } = __mods["dominio/nucleo"];
 
@@ -4601,15 +4601,15 @@ function dibujarRecorrido(ctx, rect, p, maxRep) {
 
 return { progreso, crearMarca, dibujarRecorrido };
 })();
-// ---- dominio/synth.mjs ----
-__mods["dominio/synth"] = (() => {
+// ---- dominio/sintetico.mjs ----
+__mods["dominio/sintetico"] = (() => {
 // FitGram, generador de poses sintéticas: PoseFrames deterministas vistos de lado (flexiones, sentadillas, plancha, dominadas,
 // fondos) para las pruebas y el modo demo. Sistema de la escena (metros): x a la derecha por el suelo, y HACIA ABAJO (gravedad),
 // suelo en y = 0 (el cuerpo tiene y < 0), z = profundidad alejándose de la cámara derecha (lado cercano en -zSide). Las cámaras
 // son [centroX, centroY, distancia]: una cámara estenopeica que mira a (centroX, centroY, 0). opts.cameraRoll / cameraPitch (grados)
 // giran esa cámara en torno a su eje óptico / su eje x mientras sigue mirando al mismo punto, así lm se proyectan con la cámara
 // girada y los puntos de mundo (puntos de escena - centro de caderas) quedan en sus ejes, como los de MediaPipe. La gravedad en ejes
-// de la cámara queda (sin r·cos p, cos r·cos p, -sin p): roll = atan2(down.x, down.y), pitch = asin(-down.z), como en orientation.mjs.
+// de la cámara queda (sin r·cos p, cos r·cos p, -sin p): roll = atan2(down.x, down.y), pitch = asin(-down.z), como en orientacion.mjs.
 // Salida: { frames: PoseFrame[], fps, meta } con el resultado esperado del analizador en meta (ver synthSession).
 
 /** Constantes ajustables del generador: modelo del cuerpo (m), cámara, ruido por defecto y tiempos de cada prueba. */
@@ -5216,7 +5216,7 @@ __mods["dominio/silueta"] = (() => {
    la silueta se desvanece; durante la prueba no se muestra.
 
    La posición ideal no es inventada: es el primer cuadro del generador
-   sintético (synth.mjs), que es justo la posición inicial que revisan los
+   sintético (sintetico.mjs), que es justo la posición inicial que revisan los
    analizadores (de pie, brazos estirados arriba de la flexión, plancha en
    antebrazos).
 
@@ -5224,7 +5224,7 @@ __mods["dominio/silueta"] = (() => {
    El dibujo vive en app.mjs. No toca el conteo ni está en la huella de las reglas.
    ==================================================================== */
 
-const { synthSession } = __mods["dominio/synth"];
+const { synthSession } = __mods["dominio/sintetico"];
 
 /** Puntos de BlazePose que forman la silueta. */
 const P = Object.freeze({
@@ -5369,7 +5369,7 @@ return { TRAMOS, poseIdeal, siluetaPara, opacidadSilueta };
 __mods["infra/lifter"] = (() => {
 // FitGram — «elevador» 2D→3D: puntos de mundo de MediaPipe hoy, VideoPose3D (ONNX) en la fase 2.
 
-const { SKELETON_CONFIG, H36M, COCO17_FROM_BLAZEPOSE, blazeposeToH36M, normalizeScreenCoordinates } = __mods["dominio/skeleton"];
+const { SKELETON_CONFIG, H36M, COCO17_FROM_BLAZEPOSE, blazeposeToH36M, normalizeScreenCoordinates } = __mods["dominio/esqueleto"];
 
 // ───────────────────────────── Elevadores 2D → 3D ─────────────────────────────
 
@@ -5657,9 +5657,9 @@ return { conectarCuenta, bindCuenta, pedirSync, cancelarSync };
 })();
 // ---- ui/esqueleto-2d.mjs ----
 __mods["ui/esqueleto-2d"] = (() => {
-// FitGram — el esqueleto dibujado sobre el video en vivo (canvas 2D). El modelo de pose está en skeleton.mjs.
+// FitGram — el esqueleto dibujado sobre el video en vivo (canvas 2D). El modelo de pose está en esqueleto.mjs.
 
-const { SKELETON_CONFIG, H36M, H_SIDE, visOf, blazeposeToH36M, TWO_PI, completarLadoOculto, HI } = __mods["dominio/skeleton"];
+const { SKELETON_CONFIG, H36M, H_SIDE, visOf, blazeposeToH36M, TWO_PI, completarLadoOculto, HI } = __mods["dominio/esqueleto"];
 
 // ───────────────────────────── Dibujo 2D sobre el video ─────────────────────────────
 
@@ -5948,9 +5948,9 @@ return { makeCoverProjection, resolveColors, skSortFarFirst, drawSkeleton2D, VEC
 })();
 // ---- ui/vista-3d.mjs ----
 __mods["ui/vista-3d"] = (() => {
-// FitGram — visor 3D sin dependencias sobre un canvas 2D. El modelo de pose está en skeleton.mjs.
+// FitGram — visor 3D sin dependencias sobre un canvas 2D. El modelo de pose está en esqueleto.mjs.
 
-const { SKELETON_CONFIG, H36M_PARENTS, H36M, H_SIDE, TWO_PI } = __mods["dominio/skeleton"];
+const { SKELETON_CONFIG, H36M_PARENTS, H36M, H_SIDE, TWO_PI } = __mods["dominio/esqueleto"];
 const { resolveColors, skSortFarFirst } = __mods["ui/esqueleto-2d"];
 
 // ───────────────────────────── Visor 3D ─────────────────────────────
@@ -6487,17 +6487,17 @@ __mods["ui/corredor"] = (() => {
    Capa ui. Lo propio de la app (el estado, cambiar de pantalla, dibujar el
    resultado) lo recibe con conectarCorredor; el resto lo importa.
    ==================================================================== */
-const { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, queFalta } = __mods["dominio/exercises"];
+const { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, queFalta } = __mods["dominio/ejercicios"];
 const { siluetaPara, opacidadSilueta } = __mods["dominio/silueta"];
 const { progreso, crearMarca, dibujarRecorrido } = __mods["dominio/recorrido"];
 const { crearEstabilizador, crearLargosFijos } = __mods["dominio/estabilizar"];
-const { synthSession } = __mods["dominio/synth"];
-const { SKELETON_CONFIG, toJoints, PoseSmoother, completarLadoOculto, ZONAS, zonaDeAviso } = __mods["dominio/skeleton"];
+const { synthSession } = __mods["dominio/sintetico"];
+const { SKELETON_CONFIG, toJoints, PoseSmoother, completarLadoOculto, ZONAS, zonaDeAviso } = __mods["dominio/esqueleto"];
 const { drawSkeleton2D } = __mods["ui/esqueleto-2d"];
 const { View3D } = __mods["ui/vista-3d"];
 const { createLifter } = __mods["infra/lifter"];
-const { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt, correctFrame, describeTilt, isCorrectable, quarterTurn } = __mods["dominio/orientation"];
-const { Sensors } = __mods["infra/sensors"];
+const { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt, correctFrame, describeTilt, isCorrectable, quarterTurn } = __mods["dominio/orientacion"];
+const { Sensors } = __mods["infra/sensores"];
 const { elegirFormatoVideo } = __mods["infra/compartir"];
 const { esErrorDeCamara, cameraErrorMessage } = __mods["dominio/camara-errores"];
 const { Engine, pausaEntreDetecciones } = __mods["infra/motor"];
@@ -6506,7 +6506,7 @@ const { $, esc, num, mmss, deg, clamp } = __mods["ui/utiles"];
 const { Voice, Sound, WakeLock } = __mods["infra/sonido"];
 const { waitFor, openCameraStream } = __mods["infra/camara"];
 const { pedirSync } = __mods["ui/cuenta-pantalla"];
-const Hist = __mods["dominio/history"];
+const Hist = __mods["dominio/historial"];
 const Cal = __mods["dominio/calidad"];
 const Ar = __mods["dominio/arbol"];
 
@@ -6569,7 +6569,7 @@ const Runner = {
     this.jitter = Cal.createJitterTracker();
     this.avisoCalidad = 0;
     this.lifter = createLifter('mediapipe');
-    // Inclinación del teléfono (orientation.mjs, de Jose): se estima con la postura
+    // Inclinación del teléfono (orientacion.mjs, de Jose): se estima con la postura
     // de partida antes de empezar y queda fija durante la prueba. Sin esto, una
     // cámara ladeada ladea el esqueleto 3D y los ángulos respecto de la vertical.
     this.level = createPoseLevelEstimator(test); this.tilt = null; this.tiltLocked = false; this.sensorLock = null; this.avisoMovido = false; this.movido = false; this.chipKey = ''; this.tiltDicho = ''; this.frenteDesde = null; this.avisoLadoAt = null;
@@ -7673,8 +7673,8 @@ __mods["ui/ensayo"] = (() => {
 const { openCameraStream, waitFor } = __mods["infra/camara"];
 const { cameraErrorMessage } = __mods["dominio/camara-errores"];
 const { Engine } = __mods["infra/motor"];
-const { createTiltEstimator } = __mods["dominio/orientation"];
-const { Sensors } = __mods["infra/sensors"];
+const { createTiltEstimator } = __mods["dominio/orientacion"];
+const { Sensors } = __mods["infra/sensores"];
 const { Voice } = __mods["infra/sonido"];
 const { modeloEfectivo } = __mods["ui/ajustes"];
 const { S } = __mods["ui/contexto"];
@@ -7802,8 +7802,8 @@ const avisoEvaluacion = (info) => llamar('racha.avisoEvaluacion', info ?? null);
 
 return { racha, diaNumero, fechaLocal, estadoDelDia, avisoEvaluacion };
 })();
-// ---- dominio/game.mjs ----
-__mods["dominio/game"] = (() => {
+// ---- dominio/juego.mjs ----
+__mods["dominio/juego"] = (() => {
 /* ====================================================================
    FitGram — modo juego (idea de Elias Hermosilla, KineVision AI).
 
@@ -8116,12 +8116,12 @@ return { LEVELS, SEQUENCES, FOCUS_LABEL, DEFAULTS, EJERCICIOS, textoTramo, lectu
 // ---- ui/modo-juego.mjs ----
 __mods["ui/modo-juego"] = (() => {
 /* ====================================================================
-   FitGram — modo juego: la pantalla del juego con la cámara (la lógica pura está en game.mjs).
+   FitGram — modo juego: la pantalla del juego con la cámara (la lógica pura está en juego.mjs).
    (separado de app.mjs el 27-nov-2026)
    ==================================================================== */
 
-const Gm = __mods["dominio/game"];
-const { toJoints } = __mods["dominio/skeleton"];
+const Gm = __mods["dominio/juego"];
+const { toJoints } = __mods["dominio/esqueleto"];
 const { cameraErrorMessage } = __mods["dominio/camara-errores"];
 const { Engine } = __mods["infra/motor"];
 const { WakeLock } = __mods["infra/sonido"];
@@ -8454,7 +8454,7 @@ __mods["ui/navegacion"] = (() => {
    ==================================================================== */
 
 const { Game } = __mods["ui/modo-juego"];
-const { AGE_RANGE } = __mods["dominio/norms"];
+const { AGE_RANGE } = __mods["dominio/baremos"];
 const { TESTS } = __mods["dominio/pruebas"];
 const { S } = __mods["ui/contexto"];
 const { Runner } = __mods["ui/corredor"];
@@ -8635,9 +8635,9 @@ __mods["ui/hoy-pantalla"] = (() => {
 
 const Ar = __mods["dominio/arbol"];
 const { Arbol } = __mods["ui/arbol-pantalla"];
-const Hist = __mods["dominio/history"];
+const Hist = __mods["dominio/historial"];
 const { diasJugados } = __mods["ui/modo-juego"];
-const { AGE_RANGE, coversAge } = __mods["dominio/norms"];
+const { AGE_RANGE, coversAge } = __mods["dominio/baremos"];
 const { BARRA, ORDER, TESTS } = __mods["dominio/pruebas"];
 const { avisoEvaluacion, estadoDelDia, fechaLocal } = __mods["dominio/racha"];
 const { deltaAria, deltaChip } = __mods["ui/avance"];
@@ -8836,7 +8836,7 @@ __mods["ui/perfil-pantalla"] = (() => {
    ==================================================================== */
 
 const { clasificar } = __mods["dominio/clasificacion"];
-const { AGE_RANGE, coversAge, fitnessProfile } = __mods["dominio/norms"];
+const { AGE_RANGE, coversAge, fitnessProfile } = __mods["dominio/baremos"];
 const { ORDER, TESTS, TODAS } = __mods["dominio/pruebas"];
 const { datosTelarana, svgTelarana } = __mods["dominio/telarana"];
 const { dateLabel, renderProgress } = __mods["ui/avance"];
@@ -8921,12 +8921,12 @@ return { renderProfile, renderTelarana, renderHistList, describeForCsv };
 __mods["ui/validacion-pantalla"] = (() => {
 /* ====================================================================
    FitGram — pantalla de validación del estudio: registro manual frente a la app,
-   guardado aparte, respaldo y exportación (la lógica pura está en validation.mjs).
+   guardado aparte, respaldo y exportación (la lógica pura está en validacion.mjs).
    (separado de app.mjs el 27-nov-2026)
    ==================================================================== */
 
-const Val = __mods["dominio/validation"];
-const Hist = __mods["dominio/history"];
+const Val = __mods["dominio/validacion"];
+const Hist = __mods["dominio/historial"];
 const { ORDER, TODAS, TESTS } = __mods["dominio/pruebas"];
 const { $, esc, num, clamp } = __mods["ui/utiles"];
 const { separarRespaldo, juntarArbol } = __mods["dominio/arbol"];
@@ -9482,7 +9482,7 @@ __mods["ui/resultado-pantalla"] = (() => {
 const Cal = __mods["dominio/calidad"];
 const { elegirFormatoVideo } = __mods["infra/compartir"];
 const { clasificar, normsFor } = __mods["dominio/clasificacion"];
-const { AGE_RANGE, coversAge } = __mods["dominio/norms"];
+const { AGE_RANGE, coversAge } = __mods["dominio/baremos"];
 const { COLORS, END_TEXT, ORDER, TESTS } = __mods["dominio/pruebas"];
 const { View3D } = __mods["ui/vista-3d"];
 const { renderDelta } = __mods["ui/avance"];
@@ -9806,7 +9806,7 @@ __mods["ui/stand"] = (() => {
    En modo stand no se escribe nada en el teléfono: Est.guardar y saveValid salen
    antes de tocar localStorage. */
 
-const Hist = __mods["dominio/history"];
+const Hist = __mods["dominio/historial"];
 const { Engine } = __mods["infra/motor"];
 const { TODAS } = __mods["dominio/pruebas"];
 const { modeloEfectivo } = __mods["ui/ajustes"];
@@ -9866,11 +9866,11 @@ return { STAND_IDLE_MS, standIdleTimer, standStatus, nextPerson, touchStandIdle,
 __mods["app"] = (() => {
 // FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
 // build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
-const { H36M } = __mods["dominio/skeleton"];
-const Hist = __mods["dominio/history"];
-const Val = __mods["dominio/validation"];
-const { createTiltEstimator } = __mods["dominio/orientation"];
-const { Sensors } = __mods["infra/sensors"];
+const { H36M } = __mods["dominio/esqueleto"];
+const Hist = __mods["dominio/historial"];
+const Val = __mods["dominio/validacion"];
+const { createTiltEstimator } = __mods["dominio/orientacion"];
+const { Sensors } = __mods["infra/sensores"];
 const { esqueletoParaCompartir, visor3dHtml, nombreArchivo } = __mods["infra/compartir"];
 const { URLS, Engine } = __mods["infra/motor"];
 const { ORDER, TODAS, TESTS, sostenida } = __mods["dominio/pruebas"];

@@ -1,4 +1,4 @@
-// FitGram v0 — src/skeleton.mjs
+// FitGram v0 — src/dominio/esqueleto.mjs
 //
 // Mapas de articulaciones (BlazePose 33 → Human3.6M 17 / COCO 17), PoseFrame → Joints, suavizado 1€,
 // el modelo de pose puro. El dibujo 2D está en ui/esqueleto-2d.mjs, el visor 3D en ui/vista-3d.mjs y el
@@ -14,7 +14,7 @@
 //   cámara de la vista "frente" está en +Z mirando hacia -Z, como la cámara del teléfono).
 
 /**
- * Constantes ajustables de skeleton.mjs, agrupadas y congeladas (CONTRACT: un objeto congelado por módulo).
+ * Constantes ajustables de esqueleto.mjs, agrupadas y congeladas (CONTRACT: un objeto congelado por módulo).
  * - `headFactor`: coronilla ≈ centroOrejas + headFactor × (centroOrejas − tórax).
  * - `minVisibility`: bajo esto, articulaciones y huesos se dibujan tenues y punteados.
  * - `colors`: convención de captura de movimiento (izquierda del sujeto azul, derecha naranja, eje gris).
@@ -116,7 +116,7 @@ const JOINT_NAMES = Object.freeze([
 ]);
 
 /**
- * Convierte un PoseFrame en la estructura `Joints` que usa exercises.mjs.
+ * Convierte un PoseFrame en la estructura `Joints` que usa ejercicios.mjs.
  * - `j2[name] = { x: lm.x * aspect, y: lm.y, v }` (unidades de imagen corregidas por aspecto, y hacia abajo),
  * - `j3[name] = { x, y, z, v }` copiado de `frame.world` (metros, y hacia abajo) o `j3 = null`,
  * - `v = visibility ?? 1`. Los puntos que faltan quedan `{ x: NaN, y: NaN, (z: NaN), v: 0 }`.

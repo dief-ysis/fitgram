@@ -3,7 +3,7 @@
    ==================================================================== */
 
 import { clasificar } from '../dominio/clasificacion.mjs';
-import { AGE_RANGE, coversAge, fitnessProfile } from '../dominio/norms.mjs';
+import { AGE_RANGE, coversAge, fitnessProfile } from '../dominio/baremos.mjs';
 import { ORDER, TESTS, TODAS } from '../dominio/pruebas.mjs';
 import { datosTelarana, svgTelarana } from '../dominio/telarana.mjs';
 import { dateLabel, renderProgress } from './avance.mjs';

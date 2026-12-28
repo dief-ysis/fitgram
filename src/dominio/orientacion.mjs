@@ -1,11 +1,11 @@
 // FitGram, orientación (traído de fitgram-v1 de José, 2026-11-13): inclinación del teléfono -> dirección de la gravedad en
 //   la imagen de la cámara -> corrección de la pose. La lógica y los umbrales viven en el núcleo en Rust
 //   (nucleo/src/orientacion.rs); este archivo es la puerta de JS y guarda la explicación de las convenciones.
-// Recibe: muestras de deviceorientation/devicemotion (objetos simples que empuja sensors.mjs), el ángulo de pantalla y la
-//   cámara en uso, Joints sin corregir (skeleton.mjs#toJoints) para la estimación solo con imagen, y PoseFrames crudos.
+// Recibe: muestras de deviceorientation/devicemotion (objetos simples que empuja sensores.mjs), el ángulo de pantalla y la
+//   cámara en uso, Joints sin corregir (esqueleto.mjs#toJoints) para la estimación solo con imagen, y PoseFrames crudos.
 // Entrega: un `Tilt` (roll, pitch, gravedad `down` en ejes de imagen, confianza, marcas), un Tilt fusionado (sensor vs.
 //   postura inicial), un texto para la interfaz, y PoseFrames corregidos en que +y de la imagen (y del mundo) es la
-//   gravedad, que es lo que suponen todos los analizadores de exercises.mjs.
+//   gravedad, que es lo que suponen todos los analizadores de ejercicios.mjs.
 //
 // ---- Sistemas de referencia (todos dextrógiros) ------------------------------------------------------------------------------
 // APARATO (W3C DeviceOrientation §3.1): x = borde derecho de la pantalla en su orientación natural (vertical), y = borde
@@ -48,7 +48,7 @@
 //     con CSS (https://lists.w3.org/Archives/Public/public-media-capture/2017Apr/0017.html). La app espeja solo lo que muestra.
 // (e) Sensores que faltan. Los navegadores de escritorio disparan los eventos una vez con campos null (norma §4/§6: "null
 //     si no se puede entregar"); un sensor cuenta como presente solo después de varias muestras numéricas. rotationRate
-//     va en grados/s. iOS necesita DeviceMotionEvent.requestPermission() dentro de un toque (lo hace sensors.mjs).
+//     va en grados/s. iOS necesita DeviceMotionEvent.requestPermission() dentro de un toque (lo hace sensores.mjs).
 // Como (a)-(c) igual pueden fallar en algún teléfono, aquí nada confía en una sola convención: la estimación con imagen
 // de createPoseLevelEstimator se mide en el mismo cuadro que se corrige, y fuseTilt la deja mandar sobre un sensor que no
 // coincide (en especial las firmas de ~90°/~180° de un ángulo de pantalla o un signo de aceleración equivocados).

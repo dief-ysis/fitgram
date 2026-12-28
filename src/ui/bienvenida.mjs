@@ -2,14 +2,14 @@
    FitGram — pantalla de bienvenida (edad y sexo).
    ==================================================================== */
 
-import { AGE_RANGE, coversAge } from '../dominio/norms.mjs';
+import { AGE_RANGE, coversAge } from '../dominio/baremos.mjs';
 import { S } from './contexto.mjs';
 import { $ } from './utiles.mjs';
 
 function renderOnb() {
   const ages = $('age-pills');
   ages.innerHTML = '';
-  // El rango sale de un solo lugar (AGE_RANGE en norms.mjs): botones y textos lo leen de ahí.
+  // El rango sale de un solo lugar (AGE_RANGE en baremos.mjs): botones y textos lo leen de ahí.
   for (const el of document.querySelectorAll('.age-range')) el.textContent = `${AGE_RANGE.min} a ${AGE_RANGE.max}`;
   for (let a = AGE_RANGE.min; a <= AGE_RANGE.max; a++) {
     const b = document.createElement('button');

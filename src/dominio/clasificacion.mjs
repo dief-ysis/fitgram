@@ -1,9 +1,9 @@
 /* ====================================================================
-   FitGram — clasificación de un resultado contra los baremos (norms.mjs).
+   FitGram — clasificación de un resultado contra los baremos (baremos.mjs).
    Puro: recibe el perfil, no lo lee del estado.
    ==================================================================== */
 
-import { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips } from './norms.mjs';
+import { NORMS, classifyPushups, classifySquats, classifyPlank, classifyPullups, classifyDips } from './baremos.mjs';
 
 /** La categoría de `value` en la prueba `test` para `profile` ({ age, sex }); null si la prueba no tiene baremo. */
 function clasificar(test, value, profile) {

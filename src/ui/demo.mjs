@@ -2,7 +2,7 @@
    FitGram — datos de demostración (tres evaluaciones de ejemplo).
    ==================================================================== */
 
-import * as Hist from '../dominio/history.mjs';
+import * as Hist from '../dominio/historial.mjs';
 import { ORDER } from '../dominio/pruebas.mjs';
 import { S } from './contexto.mjs';
 

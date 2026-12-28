@@ -5,17 +5,17 @@
    Capa ui. Lo propio de la app (el estado, cambiar de pantalla, dibujar el
    resultado) lo recibe con conectarCorredor; el resto lo importa.
    ==================================================================== */
-import { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, queFalta } from '../dominio/exercises.mjs';
+import { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, queFalta } from '../dominio/ejercicios.mjs';
 import { siluetaPara, opacidadSilueta } from '../dominio/silueta.mjs';
 import { progreso, crearMarca, dibujarRecorrido } from '../dominio/recorrido.mjs';
 import { crearEstabilizador, crearLargosFijos } from '../dominio/estabilizar.mjs';
-import { synthSession } from '../dominio/synth.mjs';
-import { SKELETON_CONFIG, toJoints, PoseSmoother, completarLadoOculto, ZONAS, zonaDeAviso } from '../dominio/skeleton.mjs';
+import { synthSession } from '../dominio/sintetico.mjs';
+import { SKELETON_CONFIG, toJoints, PoseSmoother, completarLadoOculto, ZONAS, zonaDeAviso } from '../dominio/esqueleto.mjs';
 import { drawSkeleton2D } from './esqueleto-2d.mjs';
 import { View3D } from './vista-3d.mjs';
 import { createLifter } from '../infra/lifter.mjs';
-import { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt, correctFrame, describeTilt, isCorrectable, quarterTurn } from '../dominio/orientation.mjs';
-import { Sensors } from '../infra/sensors.mjs';
+import { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt, correctFrame, describeTilt, isCorrectable, quarterTurn } from '../dominio/orientacion.mjs';
+import { Sensors } from '../infra/sensores.mjs';
 import { elegirFormatoVideo } from '../infra/compartir.mjs';
 import { esErrorDeCamara, cameraErrorMessage } from '../dominio/camara-errores.mjs';
 import { Engine, pausaEntreDetecciones } from '../infra/motor.mjs';
@@ -24,7 +24,7 @@ import { $, esc, num, mmss, deg, clamp } from './utiles.mjs';
 import { Voice, Sound, WakeLock } from '../infra/sonido.mjs';
 import { waitFor, openCameraStream } from '../infra/camara.mjs';
 import { pedirSync } from './cuenta-pantalla.mjs';
-import * as Hist from '../dominio/history.mjs';
+import * as Hist from '../dominio/historial.mjs';
 import * as Cal from '../dominio/calidad.mjs';
 import * as Ar from '../dominio/arbol.mjs';
 
@@ -87,7 +87,7 @@ const Runner = {
     this.jitter = Cal.createJitterTracker();
     this.avisoCalidad = 0;
     this.lifter = createLifter('mediapipe');
-    // Inclinación del teléfono (orientation.mjs, de Jose): se estima con la postura
+    // Inclinación del teléfono (orientacion.mjs, de Jose): se estima con la postura
     // de partida antes de empezar y queda fija durante la prueba. Sin esto, una
     // cámara ladeada ladea el esqueleto 3D y los ángulos respecto de la vertical.
     this.level = createPoseLevelEstimator(test); this.tilt = null; this.tiltLocked = false; this.sensorLock = null; this.avisoMovido = false; this.movido = false; this.chipKey = ''; this.tiltDicho = ''; this.frenteDesde = null; this.avisoLadoAt = null;

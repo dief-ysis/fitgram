@@ -14,7 +14,7 @@
    la otra se juzga por el mentón).
    ==================================================================== */
 
-import { EX_CONFIG } from './exercises.mjs';
+import { EX_CONFIG } from './ejercicios.mjs';
 
 import { llamar, crearObjeto } from './nucleo.mjs';
 

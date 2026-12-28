@@ -1,7 +1,7 @@
 //! Prepara lo que el núcleo mete adentro al compilar:
 //! - baremos.json sin espacios (los mismos datos, menos bytes);
 //! - la huella del código de conteo: src/ejercicios/*.rs sin comentarios ni espacios repetidos, con FNV-1a
-//!   de 32 bits en base 36 (lo mismo que `huellaDe` en exercises.mjs). Cambiar una condición cambia la
+//!   de 32 bits en base 36 (lo mismo que `huellaDe` en ejercicios.mjs). Cambiar una condición cambia la
 //!   huella; un comentario o la indentación, no.
 fn main() {
     println!("cargo:rerun-if-changed=src/baremos.json");

@@ -1,10 +1,10 @@
 /* ====================================================================
-   FitGram — modo juego: la pantalla del juego con la cámara (la lógica pura está en game.mjs).
+   FitGram — modo juego: la pantalla del juego con la cámara (la lógica pura está en juego.mjs).
    (separado de app.mjs el 27-nov-2026)
    ==================================================================== */
 
-import * as Gm from '../dominio/game.mjs';
-import { toJoints } from '../dominio/skeleton.mjs';
+import * as Gm from '../dominio/juego.mjs';
+import { toJoints } from '../dominio/esqueleto.mjs';
 import { cameraErrorMessage } from '../dominio/camara-errores.mjs';
 import { Engine } from '../infra/motor.mjs';
 import { WakeLock } from '../infra/sonido.mjs';

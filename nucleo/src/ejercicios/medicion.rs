@@ -113,7 +113,7 @@ pub(super) fn claves(prueba: Prueba, rodillas: bool) -> &'static [usize] {
     }
 }
 
-/// Señales crudas del lado elegido (ver la explicación de cada una en exercises.mjs).
+/// Señales crudas del lado elegido (ver la explicación de cada una en ejercicios.mjs).
 pub(super) fn medir(jn: &Joints, lado: usize, prueba: Prueba, rodillas: bool) -> (bool, Sig) {
     let j2 = &jn.j2;
     // Plancha lateral, vista de frente: se mide el lado de ABAJO (el brazo de apoyo), que es el hombro más bajo en la imagen.
@@ -196,7 +196,7 @@ pub(super) fn medir(jn: &Joints, lado: usize, prueba: Prueba, rodillas: bool) ->
 }
 
 /// Señales de las pruebas con barra (solo j2). La barra no se detecta: su línea es el apoyo de las manos
-/// promediado entre ambas manos (ver exercises.mjs).
+/// promediado entre ambas manos (ver ejercicios.mjs).
 pub(super) fn senales_barra(j2: &[P], s: Option<&P>, h: Option<&P>, e: Option<&P>, prueba: Prueba, sig: &mut Sig) {
     let ok = |q: &P| q.pres && q.v >= cm("visMinJoint") && fin(q.x) && fin(q.y);
     let media = |qs: &[(f64, f64)]| -> Option<(f64, f64)> {

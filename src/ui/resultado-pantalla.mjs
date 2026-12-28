@@ -5,7 +5,7 @@
 import * as Cal from '../dominio/calidad.mjs';
 import { elegirFormatoVideo } from '../infra/compartir.mjs';
 import { clasificar, normsFor } from '../dominio/clasificacion.mjs';
-import { AGE_RANGE, coversAge } from '../dominio/norms.mjs';
+import { AGE_RANGE, coversAge } from '../dominio/baremos.mjs';
 import { COLORS, END_TEXT, ORDER, TESTS } from '../dominio/pruebas.mjs';
 import { View3D } from './vista-3d.mjs';
 import { renderDelta } from './avance.mjs';

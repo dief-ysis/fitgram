@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poseIdeal, siluetaPara, opacidadSilueta } from '../src/dominio/silueta.mjs';
-import { synthSession } from '../src/dominio/synth.mjs';
-import { createAnalyzer } from '../src/dominio/exercises.mjs';
-import { toJoints } from '../src/dominio/skeleton.mjs';
+import { synthSession } from '../src/dominio/sintetico.mjs';
+import { createAnalyzer } from '../src/dominio/ejercicios.mjs';
+import { toJoints } from '../src/dominio/esqueleto.mjs';
 
 const ang = (a, b, c) => {
   const u = [a.x - b.x, a.y - b.y], v = [c.x - b.x, c.y - b.y];

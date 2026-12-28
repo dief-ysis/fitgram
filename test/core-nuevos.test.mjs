@@ -1,9 +1,9 @@
 // Plancha lateral (McGill 1999) y puente a una pierna (Worst y Henderson 2026), con sesiones sintéticas.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { synthSession } from '../src/dominio/synth.mjs';
-import { createAnalyzer } from '../src/dominio/exercises.mjs';
-import { toJoints } from '../src/dominio/skeleton.mjs';
+import { synthSession } from '../src/dominio/sintetico.mjs';
+import { createAnalyzer } from '../src/dominio/ejercicios.mjs';
+import { toJoints } from '../src/dominio/esqueleto.mjs';
 
 function correr(prueba, o) {
   const s = synthSession(prueba, { seed: 3, ...o }), a = createAnalyzer(prueba);

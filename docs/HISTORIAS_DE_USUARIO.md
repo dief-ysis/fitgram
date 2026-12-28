@@ -117,7 +117,7 @@ Total: 66 historias (60 de la v1 de José y 6 agregadas al adaptar, épica M).
 - **Dado** que `AUDIENCE` queda fuera de `NORMS_AGE` (18–30), **cuando** corro `node --test test/*.test.mjs`, **entonces** una prueba falla y avisa que no hay baremo para esas edades.
 - **Dado** que se quiere ampliar el rango vigente (por ejemplo, hasta 30 años), **cuando** se revisa el cambio, **entonces** queda claro que además hay que cargar los baremos de esas edades en `src/norms.js` (la configuración sola no basta).
 - Prioridad: **Must** · Sprint: S1 · Estado: **Otra forma**
-- 🔎 **Nota (22-nov):** el rango (hoy 18–30, B2 resuelta el 26-nov) está en un solo lugar, `AGE_RANGE` en `src/dominio/norms.mjs`, junto a los baremos. No existen `src/config.js`, `AUDIENCE` ni `NORMS_AGE`, así que los criterios 1 y 2 no aplican tal como están escritos.
+- 🔎 **Nota (22-nov):** el rango (hoy 18–30, B2 resuelta el 26-nov) está en un solo lugar, `AGE_RANGE` en `src/dominio/baremos.mjs`, junto a los baremos. No existen `src/config.js`, `AUDIENCE` ni `NORMS_AGE`, así que los criterios 1 y 2 no aplican tal como están escritos.
 
 ### HU-04 · Aviso si estoy fuera del rango de edad
 **Como** persona fuera del rango (por ejemplo, 17 o 35 años) **quiero** que la app me diga con claridad que todavía no tiene baremo para mi edad **para** no recibir una clasificación que no corresponde.
@@ -371,7 +371,7 @@ Todas las pruebas son «hasta el fallo» (máximo continuo, sin tests de 1 o 2 m
 **Como** mujer que entrena **quiero** registrar mis fondos aunque todavía no exista baremo para mujeres **para** no quedar fuera y poder ver mi progreso.
 - **Dado** una mujer que hace fondos, **cuando** termina, **entonces** se guarda su marca, no se muestra categoría ni percentil y aparece el aviso «sin baremo para mujeres todavía».
 - **Dado** esa marca, **cuando** se calcula el perfil general (HU-34), **entonces** no se incluye (no cuenta como 0).
-- **Dado** que aparezca un baremo publicado, **cuando** se agregue, **entonces** solo habrá que cargar la tabla en `src/dominio/norms.mjs`.
+- **Dado** que aparezca un baremo publicado, **cuando** se agregue, **entonces** solo habrá que cargar la tabla en `src/dominio/baremos.mjs`.
 - Prioridad: **Should** · Sprint: S1 · Estado: **Fuera (decidir)**
 - 🔎 **Nota (22-nov):** No aplica: no hay fondos.
 

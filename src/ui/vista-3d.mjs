@@ -1,6 +1,6 @@
-// FitGram — visor 3D sin dependencias sobre un canvas 2D. El modelo de pose está en skeleton.mjs.
+// FitGram — visor 3D sin dependencias sobre un canvas 2D. El modelo de pose está en esqueleto.mjs.
 
-import { SKELETON_CONFIG, H36M_PARENTS, H36M, H_SIDE, TWO_PI } from '../dominio/skeleton.mjs';
+import { SKELETON_CONFIG, H36M_PARENTS, H36M, H_SIDE, TWO_PI } from '../dominio/esqueleto.mjs';
 import { resolveColors, skSortFarFirst } from './esqueleto-2d.mjs';
 
 // ───────────────────────────── Visor 3D ─────────────────────────────

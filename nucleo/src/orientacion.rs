@@ -3,7 +3,7 @@
 //!
 //! Los sistemas de referencia, lo que hace cada plataforma (signo del acelerómetro en
 //! iOS, ángulos de pantalla cambiados en Safari 16.4, cuadros girados con la rotación
-//! bloqueada) y de dónde sale cada umbral están explicados en src/dominio/orientation.mjs,
+//! bloqueada) y de dónde sale cada umbral están explicados en src/dominio/orientacion.mjs,
 //! que es la puerta de JS a este módulo. Aquí va la lógica, igual cuadro a cuadro.
 //!
 //! Convenciones: APARATO (W3C), PANTALLA (aparato girado por el ángulo de pantalla),
@@ -917,7 +917,7 @@ fn usable(t: &Value, fuente: &str) -> bool {
     verdadero(t) && campo(t, "source").as_str() == Some(fuente) && fin_v(campo(t, "roll")).is_some() && numero(campo(t, "confidence")) > 0.0
 }
 
-/// Elige entre la inclinación de los sensores y la de la postura inicial (ver orientation.mjs).
+/// Elige entre la inclinación de los sensores y la de la postura inicial (ver orientacion.mjs).
 pub fn fusionar(sensor: &Value, imagen: &Value) -> Value {
     let s = usable(sensor, "sensor").then_some(sensor);
     let i = usable(imagen, "image").then_some(imagen);

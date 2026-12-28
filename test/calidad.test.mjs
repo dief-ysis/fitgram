@@ -4,9 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../src/dominio/calidad.mjs';
-import { synthSession } from '../src/dominio/synth.mjs';
-import { toJoints, PoseSmoother } from '../src/dominio/skeleton.mjs';
-import { createAnalyzer } from '../src/dominio/exercises.mjs';
+import { synthSession } from '../src/dominio/sintetico.mjs';
+import { toJoints, PoseSmoother } from '../src/dominio/esqueleto.mjs';
+import { createAnalyzer } from '../src/dominio/ejercicios.mjs';
 
 
 /** 33 puntos, todos en (x, y). */

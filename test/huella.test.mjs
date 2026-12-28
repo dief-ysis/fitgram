@@ -7,8 +7,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as E from '../src/dominio/exercises.mjs';
-import * as S from '../src/dominio/skeleton.mjs';
+import * as E from '../src/dominio/ejercicios.mjs';
+import * as S from '../src/dominio/esqueleto.mjs';
 
 
 test('la huella es corta y estable', () => {

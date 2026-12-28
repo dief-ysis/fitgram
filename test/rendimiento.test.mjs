@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pausaEntreDetecciones } from '../src/infra/motor.mjs';
-import { createAnalyzer } from '../src/dominio/exercises.mjs';
-import { synthSession } from '../src/dominio/synth.mjs';
-import { toJoints } from '../src/dominio/skeleton.mjs';
+import { createAnalyzer } from '../src/dominio/ejercicios.mjs';
+import { synthSession } from '../src/dominio/sintetico.mjs';
+import { toJoints } from '../src/dominio/esqueleto.mjs';
 
 const veces = (n, ms) => Array(n).fill(ms);
 

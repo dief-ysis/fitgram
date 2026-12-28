@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as V from '../src/dominio/validation.mjs';
+import * as V from '../src/dominio/validacion.mjs';
 import * as Cal from '../src/dominio/calidad.mjs';
 
 
