@@ -2,18 +2,18 @@
    FitGram — pantalla de resultado: categoría, revisión del video y guardar.
    ==================================================================== */
 
-import * as Cal from '../calidad.mjs';
-import { elegirFormatoVideo } from '../compartir.mjs';
+import * as Cal from '../dominio/calidad.mjs';
+import { elegirFormatoVideo } from '../infra/compartir.mjs';
 import { clasificar, normsFor } from '../dominio/clasificacion.mjs';
-import { AGE_RANGE, coversAge } from '../norms.mjs';
-import { COLORS, END_TEXT, ORDER, TESTS } from '../pruebas.mjs';
+import { AGE_RANGE, coversAge } from '../dominio/norms.mjs';
+import { COLORS, END_TEXT, ORDER, TESTS } from '../dominio/pruebas.mjs';
 import { View3D } from './vista-3d.mjs';
 import { renderDelta } from './avance.mjs';
 import { S, classify } from './contexto.mjs';
 import { openIntro, textoMeta } from './intro-pantalla.mjs';
 import { show } from './navegacion.mjs';
-import { $, clamp, esc, mmss, num } from '../utiles.mjs';
-import { openValid } from '../validacion-pantalla.mjs';
+import { $, clamp, esc, mmss, num } from './utiles.mjs';
+import { openValid } from './validacion-pantalla.mjs';
 
 /** Resultado de una prueba de dominio: la meta del ejercicio en vez de la tabla de baremos. */
 function renderDominio(r) {

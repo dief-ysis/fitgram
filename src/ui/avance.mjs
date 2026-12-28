@@ -3,12 +3,12 @@
    gráficos pequeños y el resumen de evaluaciones del perfil.
    ==================================================================== */
 
-import * as Hist from '../history.mjs';
-import { fitnessProfile } from '../norms.mjs';
-import { ORDER, TESTS } from '../pruebas.mjs';
+import * as Hist from '../dominio/history.mjs';
+import { fitnessProfile } from '../dominio/norms.mjs';
+import { ORDER, TESTS } from '../dominio/pruebas.mjs';
 import { S, classify } from './contexto.mjs';
 import { DEMO_WARN, hasDemoData } from './demo.mjs';
-import { $, esc, num } from '../utiles.mjs';
+import { $, esc, num } from './utiles.mjs';
 
 const DATE_FMT = new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'short', year: 'numeric' });
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as C from '../src/compartir.mjs';
+import * as C from '../src/infra/compartir.mjs';
 
 const rec = [0, 100, 200].map((t) => ({ t, p: Float32Array.from({ length: 51 }, (_, i) => i / 7) }));
 
@@ -38,7 +38,7 @@ test('nombre de archivo sin tildes ni espacios', () => {
 });
 
 test('visor 3D: un .html autónomo con el esqueleto adentro, que no se rompe con "<" en el título', async () => {
-  const { visor3dHtml, esqueletoParaCompartir } = await import('../src/compartir.mjs');
+  const { visor3dHtml, esqueletoParaCompartir } = await import('../src/infra/compartir.mjs');
   const datos = esqueletoParaCompartir([{ t: 0, p: new Array(51).fill(0.1) }, { t: 33, p: new Array(51).fill(0.2) }], { test: 'squat' });
   const html = visor3dHtml(datos, { titulo: 'Sentadillas <b>', huesos: [[0, 1]], izq: [1], der: [] });
   assert.match(html, /^<!doctype html>/);

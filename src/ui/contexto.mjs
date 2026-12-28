@@ -10,7 +10,7 @@ import { crearEstado } from '../aplicacion/estado.mjs';
 import { clasificar } from '../dominio/clasificacion.mjs';
 import { crearAlmacen } from '../infra/almacen.mjs';
 import { crearCliente } from '../infra/servidor.mjs';
-import { TODAS } from '../pruebas.mjs';
+import { TODAS } from '../dominio/pruebas.mjs';
 
 // El estado y su guardado viven en aplicacion/estado.mjs; la cuenta, en aplicacion/cuenta.mjs. Aquí solo se arman
 // con los adaptadores reales (localStorage, fetch).

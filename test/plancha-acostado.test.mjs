@@ -2,9 +2,9 @@
 // Acostado, la línea del cuerpo y el torso siguen rectos; lo que cambia es el brazo, que deja de estar vertical.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { synthSession } from '../src/synth.mjs';
-import { createAnalyzer } from '../src/exercises.mjs';
-import { toJoints } from '../src/skeleton.mjs';
+import { synthSession } from '../src/dominio/synth.mjs';
+import { createAnalyzer } from '../src/dominio/exercises.mjs';
+import { toJoints } from '../src/dominio/skeleton.mjs';
 
 const ELBOWS = [[11, 13], [12, 14]];   // (hombro, codo) en los puntos de MediaPipe
 

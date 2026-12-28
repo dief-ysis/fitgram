@@ -3,7 +3,7 @@
    Viven en el núcleo en Rust (nucleo/src/nube.rs); esto es la puerta en JS.
    ==================================================================== */
 
-import { llamar } from '../nucleo.mjs';
+import { llamar } from './nucleo.mjs';
 
 /** Junta dos historiales: une las series de cada prueba sin repetir resultados de la misma fecha. */
 const juntarHistorial = (a, b, order) => llamar('nube.juntarHistorial', a ?? null, b ?? null, order);

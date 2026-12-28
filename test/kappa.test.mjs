@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { kappa, leerPlanilla, informe, marca } from '../tools/kappa.mjs';
-import { toRepCSV, runFromResult } from '../src/validation.mjs';
+import { toRepCSV, runFromResult } from '../src/dominio/validation.mjs';
 
 test('kappa: el ejemplo de libro', () => {
   // 50 pares: 20 sí-sí, 5 sí-no, 10 no-sí, 15 no-no → po 0,70, pe 0,50, kappa 0,40.

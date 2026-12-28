@@ -10,7 +10,7 @@ cámara, MediaPipe, dibujo, pantallas y `localStorage`.
 nucleo/src/<área>.rs   lógica en Rust normal, con sus #[test]
 nucleo/src/abi.rs      única puerta a JS: nombre + argumentos JSON -> JSON
 src/nucleo-wasm.mjs    el .wasm en base64 (generado, no editar)
-src/nucleo.mjs         adaptador: llamar('area.funcion', ...args)
+src/dominio/nucleo.mjs         adaptador: llamar('area.funcion', ...args)
 src/<área>.mjs         mantiene su API de siempre y delega en llamar()
 ```
 

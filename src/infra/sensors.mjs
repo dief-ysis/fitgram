@@ -6,7 +6,7 @@
 //   performance.now(), el mismo reloj de las llamadas state(now) del corredor de pruebas.
 // Salidas: el objeto único Sensors (requestPermission, start, setFacing, stop, probe).
 
-import { createTiltEstimator, resolveScreenAngle } from './orientation.mjs';
+import { createTiltEstimator, resolveScreenAngle } from '../dominio/orientation.mjs';
 
 const xyz = (v) => (v && v.x != null && v.y != null && v.z != null ? { x: v.x, y: v.y, z: v.z } : null);
 

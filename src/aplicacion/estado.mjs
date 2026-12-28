@@ -8,7 +8,7 @@
    En modo stand (S.stand) no se escriben los datos: el teléfono es prestado.
    ==================================================================== */
 
-import * as Hist from '../history.mjs';
+import * as Hist from '../dominio/history.mjs';
 
 const CLAVES = Object.freeze({ datos: 'fitgram.v0', arbol: 'fitgram-arbol-v1', arbolEn: 'fitgram-arbol-en' });
 

@@ -2,8 +2,8 @@
    FitGram — datos de demostración (tres evaluaciones de ejemplo).
    ==================================================================== */
 
-import * as Hist from '../history.mjs';
-import { ORDER } from '../pruebas.mjs';
+import * as Hist from '../dominio/history.mjs';
+import { ORDER } from '../dominio/pruebas.mjs';
 import { S } from './contexto.mjs';
 
 const DEMO_SERIES = { pushup: [18, 24, 29], squat: [26, 33, 41], plank: [38, 52, 61.5] };

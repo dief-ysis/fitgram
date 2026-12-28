@@ -4,8 +4,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as V from '../src/validation.mjs';
-import * as Cal from '../src/calidad.mjs';
+import * as V from '../src/dominio/validation.mjs';
+import * as Cal from '../src/dominio/calidad.mjs';
 
 
 const near = (a, b, tol = 1e-3) => assert.ok(Math.abs(a - b) < tol, `${a} != ${b} (tol ${tol})`);

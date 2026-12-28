@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { racha, diaNumero, fechaLocal, estadoDelDia, avisoEvaluacion } from '../src/racha.mjs';
+import { racha, diaNumero, fechaLocal, estadoDelDia, avisoEvaluacion } from '../src/dominio/racha.mjs';
 
 const HOY = '2026-12-08';
 

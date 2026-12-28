@@ -2,9 +2,9 @@
 // (test/exercises.test.mjs de la v1); aquí los cuadros pasan por nuestro toJoints, que ahora entrega los mismos 25 puntos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAnalyzer, EX_CONFIG } from '../src/exercises.mjs';
-import { synthSession, SYNTH_CONFIG } from '../src/synth.mjs';
-import { toJoints } from '../src/skeleton.mjs';
+import { createAnalyzer, EX_CONFIG } from '../src/dominio/exercises.mjs';
+import { synthSession, SYNTH_CONFIG } from '../src/dominio/synth.mjs';
+import { toJoints } from '../src/dominio/skeleton.mjs';
 
 const count = (events, type) => events.filter((e) => e.type === type).length;
 const near = (got, want, tol, what) => assert.ok(Math.abs(got - want) <= tol, `${what}: se esperaba ${want} ±${tol}, salió ${got}`);

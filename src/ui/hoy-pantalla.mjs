@@ -2,19 +2,19 @@
    FitGram — pestañas «Hoy» y «Evaluar».
    ==================================================================== */
 
-import * as Ar from '../arbol.mjs';
-import { Arbol } from '../arbol-pantalla.mjs';
-import * as Hist from '../history.mjs';
-import { diasJugados } from '../modo-juego.mjs';
-import { AGE_RANGE, coversAge } from '../norms.mjs';
-import { BARRA, ORDER, TESTS } from '../pruebas.mjs';
-import { avisoEvaluacion, estadoDelDia, fechaLocal } from '../racha.mjs';
+import * as Ar from '../dominio/arbol.mjs';
+import { Arbol } from './arbol-pantalla.mjs';
+import * as Hist from '../dominio/history.mjs';
+import { diasJugados } from './modo-juego.mjs';
+import { AGE_RANGE, coversAge } from '../dominio/norms.mjs';
+import { BARRA, ORDER, TESTS } from '../dominio/pruebas.mjs';
+import { avisoEvaluacion, estadoDelDia, fechaLocal } from '../dominio/racha.mjs';
 import { deltaAria, deltaChip } from './avance.mjs';
 import { Est, S, classify } from './contexto.mjs';
 import { hasDemoData } from './demo.mjs';
 import { openIntro } from './intro-pantalla.mjs';
 import { profileTag, show } from './navegacion.mjs';
-import { $, esc, mmss } from '../utiles.mjs';
+import { $, esc, mmss } from './utiles.mjs';
 
 function nextPending() { return ORDER.find((t) => !S.results[t]) || null; }
 

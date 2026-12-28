@@ -2,9 +2,9 @@
    FitGram — pantalla de bienvenida (edad y sexo).
    ==================================================================== */
 
-import { AGE_RANGE, coversAge } from '../norms.mjs';
+import { AGE_RANGE, coversAge } from '../dominio/norms.mjs';
 import { S } from './contexto.mjs';
-import { $ } from '../utiles.mjs';
+import { $ } from './utiles.mjs';
 
 function renderOnb() {
   const ages = $('age-pills');

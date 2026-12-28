@@ -1,10 +1,10 @@
 // Silueta guía con la posición inicial ideal (pedido de David, 26-nov-2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { poseIdeal, siluetaPara, opacidadSilueta } from '../src/silueta.mjs';
-import { synthSession } from '../src/synth.mjs';
-import { createAnalyzer } from '../src/exercises.mjs';
-import { toJoints } from '../src/skeleton.mjs';
+import { poseIdeal, siluetaPara, opacidadSilueta } from '../src/dominio/silueta.mjs';
+import { synthSession } from '../src/dominio/synth.mjs';
+import { createAnalyzer } from '../src/dominio/exercises.mjs';
+import { toJoints } from '../src/dominio/skeleton.mjs';
 
 const ang = (a, b, c) => {
   const u = [a.x - b.x, a.y - b.y], v = [c.x - b.x, c.y - b.y];

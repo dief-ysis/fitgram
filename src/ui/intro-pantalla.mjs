@@ -3,10 +3,10 @@
    ==================================================================== */
 
 import { normsFor } from '../dominio/clasificacion.mjs';
-import { TESTS, sostenida } from '../pruebas.mjs';
+import { TESTS, sostenida } from '../dominio/pruebas.mjs';
 import { S, classify } from './contexto.mjs';
 import { numeroPrueba, show } from './navegacion.mjs';
-import { $, esc } from '../utiles.mjs';
+import { $, esc } from './utiles.mjs';
 
 function placementSVG(test) {
   // Flexiones y plancha: vista desde arriba. De costado, el teléfono quedaba

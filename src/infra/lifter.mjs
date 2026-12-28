@@ -1,6 +1,6 @@
 // FitGram — «elevador» 2D→3D: puntos de mundo de MediaPipe hoy, VideoPose3D (ONNX) en la fase 2.
 
-import { SKELETON_CONFIG, H36M, COCO17_FROM_BLAZEPOSE, blazeposeToH36M, normalizeScreenCoordinates } from '../skeleton.mjs';
+import { SKELETON_CONFIG, H36M, COCO17_FROM_BLAZEPOSE, blazeposeToH36M, normalizeScreenCoordinates } from '../dominio/skeleton.mjs';
 
 // ───────────────────────────── Elevadores 2D → 3D ─────────────────────────────
 

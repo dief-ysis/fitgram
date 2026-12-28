@@ -3,15 +3,15 @@
    ==================================================================== */
 
 import { clasificar } from '../dominio/clasificacion.mjs';
-import { AGE_RANGE, coversAge, fitnessProfile } from '../norms.mjs';
-import { ORDER, TESTS, TODAS } from '../pruebas.mjs';
-import { datosTelarana, svgTelarana } from '../telarana.mjs';
+import { AGE_RANGE, coversAge, fitnessProfile } from '../dominio/norms.mjs';
+import { ORDER, TESTS, TODAS } from '../dominio/pruebas.mjs';
+import { datosTelarana, svgTelarana } from '../dominio/telarana.mjs';
 import { dateLabel, renderProgress } from './avance.mjs';
 import { S, classify } from './contexto.mjs';
 import { nextPending, resultText } from './hoy-pantalla.mjs';
 import { openIntro, sourceOf } from './intro-pantalla.mjs';
 import { profileTag, show } from './navegacion.mjs';
-import { $, clamp, esc } from '../utiles.mjs';
+import { $, clamp, esc } from './utiles.mjs';
 
 function renderProfile() {
   const parts = {};

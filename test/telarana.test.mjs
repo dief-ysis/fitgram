@@ -1,7 +1,7 @@
 // Gráfico de telaraña del perfil: solo datos reales (26-nov-2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { datosTelarana, svgTelarana } from '../src/telarana.mjs';
+import { datosTelarana, svgTelarana } from '../src/dominio/telarana.mjs';
 
 // Clasificador de mentira: la posición es el valor (para que los números del test se lean fácil).
 const clasificar = (t, r) => ({ position: r.value });

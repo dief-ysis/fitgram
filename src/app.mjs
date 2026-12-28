@@ -1,20 +1,20 @@
 // FitGram v0 — la app: pantallas, cámara, MediaPipe Pose Landmarker, corredor de pruebas, resultados.
 // build.mjs junta los módulos en un solo archivo; estos import se reescriben al construir.
-import { H36M } from './skeleton.mjs';
-import * as Hist from './history.mjs';
-import * as Val from './validation.mjs';
-import { createTiltEstimator } from './orientation.mjs';
-import { Sensors } from './sensors.mjs';
-import { esqueletoParaCompartir, visor3dHtml, nombreArchivo } from './compartir.mjs';
-import { URLS, Engine } from './motor.mjs';
-import { ORDER, TODAS, TESTS, sostenida } from './pruebas.mjs';
-import { $, num } from './utiles.mjs';
-import { Voice, Sound, WakeLock } from './sonido.mjs';
-import { Game, conectarJuego } from './modo-juego.mjs';
-import { Arbol, conectarArbol } from './arbol-pantalla.mjs';
+import { H36M } from './dominio/skeleton.mjs';
+import * as Hist from './dominio/history.mjs';
+import * as Val from './dominio/validation.mjs';
+import { createTiltEstimator } from './dominio/orientation.mjs';
+import { Sensors } from './infra/sensors.mjs';
+import { esqueletoParaCompartir, visor3dHtml, nombreArchivo } from './infra/compartir.mjs';
+import { URLS, Engine } from './infra/motor.mjs';
+import { ORDER, TODAS, TESTS, sostenida } from './dominio/pruebas.mjs';
+import { $, num } from './ui/utiles.mjs';
+import { Voice, Sound, WakeLock } from './infra/sonido.mjs';
+import { Game, conectarJuego } from './ui/modo-juego.mjs';
+import { Arbol, conectarArbol } from './ui/arbol-pantalla.mjs';
 import { Runner, conectarCorredor } from './ui/corredor.mjs';
 import { conectarCuenta, bindCuenta, pedirSync, cancelarSync } from './ui/cuenta-pantalla.mjs';
-import { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } from './validacion-pantalla.mjs';
+import { conectarValidacion, bindValid, loadValid, saveValid, renderValid, openValid, downloadText, stamp } from './ui/validacion-pantalla.mjs';
 import { Est, S, Cuenta, classify } from './ui/contexto.mjs';
 import { alMostrar, show } from './ui/navegacion.mjs';
 import { demoHistory, hasDemoData } from './ui/demo.mjs';

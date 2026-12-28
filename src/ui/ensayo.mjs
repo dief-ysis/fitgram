@@ -5,15 +5,15 @@
 /* Una lista de chequeo para correr en el equipo del pitch (la Lenovo Tab P12) antes de presentar. Cada punto dice
    ok / ojo / falla y qué hacer. No guarda nada. */
 
-import { openCameraStream, waitFor } from '../camara.mjs';
-import { cameraErrorMessage } from '../camara-errores.mjs';
-import { Engine } from '../motor.mjs';
-import { createTiltEstimator } from '../orientation.mjs';
-import { Sensors } from '../sensors.mjs';
-import { Voice } from '../sonido.mjs';
+import { openCameraStream, waitFor } from '../infra/camara.mjs';
+import { cameraErrorMessage } from '../dominio/camara-errores.mjs';
+import { Engine } from '../infra/motor.mjs';
+import { createTiltEstimator } from '../dominio/orientation.mjs';
+import { Sensors } from '../infra/sensors.mjs';
+import { Voice } from '../infra/sonido.mjs';
 import { modeloEfectivo } from './ajustes.mjs';
 import { S } from './contexto.mjs';
-import { $, esc } from '../utiles.mjs';
+import { $, esc } from './utiles.mjs';
 
 const Ensayo = {
   corriendo: false,

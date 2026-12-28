@@ -1,9 +1,9 @@
 /** Medidor de recorrido y lado oculto de Vector (pedidos de Elías, 29-nov). node --test test/recorrido.test.mjs */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { progreso, crearMarca } from '../src/recorrido.mjs';
-import { EX_CONFIG } from '../src/exercises.mjs';
-import { completarLadoOculto } from '../src/skeleton.mjs';
+import { progreso, crearMarca } from '../src/dominio/recorrido.mjs';
+import { EX_CONFIG } from '../src/dominio/exercises.mjs';
+import { completarLadoOculto } from '../src/dominio/skeleton.mjs';
 
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} != ${b}`);
 
@@ -63,7 +63,7 @@ test('si los dos lados se ven, no toca nada', () => {
 });
 
 /* ------------------------------------------------- avisos en el cuerpo de Vector (29-nov) */
-import { zonaDeAviso, ZONAS } from '../src/skeleton.mjs';
+import { zonaDeAviso, ZONAS } from '../src/dominio/skeleton.mjs';
 
 test('cada aviso de técnica marca la parte del cuerpo que corresponde', () => {
   const M = EX_CONFIG.msg;

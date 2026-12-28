@@ -7,7 +7,7 @@
    salir de la app si quedó algo pendiente.
    ==================================================================== */
 
-import { $ } from '../utiles.mjs';
+import { $ } from './utiles.mjs';
 import { SERVIDOR } from '../aplicacion/cuenta.mjs';
 
 let estado = null, cuenta = null, pruebas = [], alSincronizar = () => {};

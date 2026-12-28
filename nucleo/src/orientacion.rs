@@ -3,7 +3,7 @@
 //!
 //! Los sistemas de referencia, lo que hace cada plataforma (signo del acelerómetro en
 //! iOS, ángulos de pantalla cambiados en Safari 16.4, cuadros girados con la rotación
-//! bloqueada) y de dónde sale cada umbral están explicados en src/orientation.mjs,
+//! bloqueada) y de dónde sale cada umbral están explicados en src/dominio/orientation.mjs,
 //! que es la puerta de JS a este módulo. Aquí va la lógica, igual cuadro a cuadro.
 //!
 //! Convenciones: APARATO (W3C), PANTALLA (aparato girado por el ángulo de pantalla),

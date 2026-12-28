@@ -5,28 +5,28 @@
    Capa ui. Lo propio de la app (el estado, cambiar de pantalla, dibujar el
    resultado) lo recibe con conectarCorredor; el resto lo importa.
    ==================================================================== */
-import { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, queFalta } from '../exercises.mjs';
-import { siluetaPara, opacidadSilueta } from '../silueta.mjs';
-import { progreso, crearMarca, dibujarRecorrido } from '../recorrido.mjs';
-import { crearEstabilizador, crearLargosFijos } from '../estabilizar.mjs';
-import { synthSession } from '../synth.mjs';
-import { SKELETON_CONFIG, toJoints, PoseSmoother, completarLadoOculto, ZONAS, zonaDeAviso } from '../skeleton.mjs';
+import { createAnalyzer, huellaDe, codigoDeConteo, EX_CONFIG, vistaDeFrente, queFalta } from '../dominio/exercises.mjs';
+import { siluetaPara, opacidadSilueta } from '../dominio/silueta.mjs';
+import { progreso, crearMarca, dibujarRecorrido } from '../dominio/recorrido.mjs';
+import { crearEstabilizador, crearLargosFijos } from '../dominio/estabilizar.mjs';
+import { synthSession } from '../dominio/synth.mjs';
+import { SKELETON_CONFIG, toJoints, PoseSmoother, completarLadoOculto, ZONAS, zonaDeAviso } from '../dominio/skeleton.mjs';
 import { drawSkeleton2D } from './esqueleto-2d.mjs';
 import { View3D } from './vista-3d.mjs';
 import { createLifter } from '../infra/lifter.mjs';
-import { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt, correctFrame, describeTilt, isCorrectable, quarterTurn } from '../orientation.mjs';
-import { Sensors } from '../sensors.mjs';
-import { elegirFormatoVideo } from '../compartir.mjs';
-import { esErrorDeCamara, cameraErrorMessage } from '../camara-errores.mjs';
-import { Engine, pausaEntreDetecciones } from '../motor.mjs';
-import { TODAS, COLORS, TESTS, sostenida } from '../pruebas.mjs';
-import { $, esc, num, mmss, deg, clamp } from '../utiles.mjs';
-import { Voice, Sound, WakeLock } from '../sonido.mjs';
-import { waitFor, openCameraStream } from '../camara.mjs';
+import { ORIENT_CONFIG, createPoseLevelEstimator, createTiltEstimator, fuseTilt, correctFrame, describeTilt, isCorrectable, quarterTurn } from '../dominio/orientation.mjs';
+import { Sensors } from '../infra/sensors.mjs';
+import { elegirFormatoVideo } from '../infra/compartir.mjs';
+import { esErrorDeCamara, cameraErrorMessage } from '../dominio/camara-errores.mjs';
+import { Engine, pausaEntreDetecciones } from '../infra/motor.mjs';
+import { TODAS, COLORS, TESTS, sostenida } from '../dominio/pruebas.mjs';
+import { $, esc, num, mmss, deg, clamp } from './utiles.mjs';
+import { Voice, Sound, WakeLock } from '../infra/sonido.mjs';
+import { waitFor, openCameraStream } from '../infra/camara.mjs';
 import { pedirSync } from './cuenta-pantalla.mjs';
-import * as Hist from '../history.mjs';
-import * as Cal from '../calidad.mjs';
-import * as Ar from '../arbol.mjs';
+import * as Hist from '../dominio/history.mjs';
+import * as Cal from '../dominio/calidad.mjs';
+import * as Ar from '../dominio/arbol.mjs';
 
 const ARM_HOLD_MS = 300;
 /** Un cuadro malo suelto durante la espera de la posición se tolera si dura a lo más esto. */

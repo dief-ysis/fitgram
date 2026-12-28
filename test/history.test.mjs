@@ -9,7 +9,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as H from '../src/history.mjs';
+import * as H from '../src/dominio/history.mjs';
 
 
 const ORDER = ['pushup', 'squat', 'plank'];
